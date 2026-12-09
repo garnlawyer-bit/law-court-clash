@@ -137,7 +137,7 @@ const ScoreCalc = {
     return 60 + Math.round(90 * r);
   },
 
-  // โบนัสความไวในการกดปุ่ม "คัดค้าน!!" ในช่วง 7 วินาที (0..30 สำหรับที่ 1, 0..20 สำหรับคนตาม)
+  // โบนัสความไวในการกดปุ่ม "คัดค้าน!!" ในช่วง 5 วินาที (0..30 สำหรับที่ 1, 0..20 สำหรับคนตาม)
   objectionPressBonus(objSpeedRatio, isFirstWinner) {
     const r = Math.max(0, Math.min(1, objSpeedRatio));
     return Math.round((isFirstWinner ? 30 : 20) * r);
@@ -1041,8 +1041,8 @@ const App = {
 
     this.state.phase = "OBJECTION";
     this.state.phaseStartedAt = now;
-    this.state.phaseDurationMs = 7000;
-    this.state.phaseEndsAt = now + 7000;
+    this.state.phaseDurationMs = 5000;
+    this.state.phaseEndsAt = now + 5000;
     this.state.objectors = [];
 
     this.scheduleBotsForObjection();
@@ -1061,8 +1061,8 @@ const App = {
     if (!p) return;
 
     const now = Date.now();
-    const objElapsedMs = Math.max(0, Math.min(7000, now - this.state.phaseStartedAt));
-    const objSpeedRatio = Math.max(0, 1 - objElapsedMs / 7000);
+    const objElapsedMs = Math.max(0, Math.min(5000, now - this.state.phaseStartedAt));
+    const objSpeedRatio = Math.max(0, 1 - objElapsedMs / 5000);
 
     const isFirstObjector = this.state.objectors.length === 0;
     this.state.objectors.push({
@@ -1525,7 +1525,7 @@ const App = {
       if (!bot.isBot || bot.id === turnPlayer.id) return;
       const chance = isTurnRight ? 0.16 : 0.65;
       if (Math.random() < chance) {
-        const delay = 1000 + Math.random() * 4200;
+        const delay = 900 + Math.random() * 3100;
         const t = setTimeout(() => this.hostHandleObjection(bot.id), delay);
         this.botTimeouts.push(t);
       }
