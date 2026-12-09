@@ -1578,6 +1578,7 @@ const App = {
     this.state.verdict = null;
     this.state.phaseStartedAt = now;
     this.myJammedUntilServer = 0;
+    clearTimeout(this._autoAdvanceTimeout);
     this.stopSkeetLoop();
 
     if (isGolden) {
@@ -2762,11 +2763,17 @@ const App = {
     this.broadcastState();
     this.renderArena(true);
 
-    if (this.isHost && this.state.autoAdvance) {
-      const t = setTimeout(() => {
-        if (this.state.phase === "VERDICT") this.nextCard();
-      }, 8000);
-      this.botTimeouts.push(t);
+    this.scheduleAutoAdvanceIfNeeded();
+  },
+
+  scheduleAutoAdvanceIfNeeded() {
+    clearTimeout(this._autoAdvanceTimeout);
+    if (this.isHost && this.state.autoAdvance && this.state.phase === "VERDICT") {
+      this._autoAdvanceTimeout = setTimeout(() => {
+        if (this.state.phase === "VERDICT" && this.state.autoAdvance) {
+          this.nextCard();
+        }
+      }, 5000);
     }
   },
 
@@ -2787,6 +2794,7 @@ const App = {
 
   finishMatch() {
     clearTimeout(this.skeetAfterimageTimeout);
+    clearTimeout(this._autoAdvanceTimeout);
     this.stopSkeetLoop();
     this.hideYourTurnAlerts();
     this.clearBotTimers();
@@ -2963,6 +2971,7 @@ const App = {
 
   backToLobby(keepNames = true) {
     clearTimeout(this.skeetAfterimageTimeout);
+    clearTimeout(this._autoAdvanceTimeout);
     this.stopSkeetLoop();
     this.hideYourTurnAlerts();
     this.clearBotTimers();
@@ -3541,7 +3550,7 @@ const App = {
             ? `<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-shrink:0;">
                  <label style="font-size:0.8rem; color:var(--text-muted); display:flex; align-items:center; gap:6px; cursor:pointer;">
                    <input type="checkbox" ${s.autoAdvance ? "checked" : ""} onchange="App.toggleAutoAdvance(this.checked)" />
-                   จั่วไพ่ใบถัดไปอัตโนมัติ (8 วิ)
+                   จั่วไพ่ใบถัดไปอัตโนมัติ (5 วิ)
                  </label>
                  <button class="btn btn-gold" type="button" onclick="App.nextCard()">
                    ${isLastCard ? "🏆 ดูสรุปผลท้ายเกม ➔" : "จั่วไพ่ใบถัดไป ➔ (Enter)"}
@@ -3555,6 +3564,7 @@ const App = {
 
   toggleAutoAdvance(checked) {
     this.state.autoAdvance = Boolean(checked);
+    this.scheduleAutoAdvanceIfNeeded();
     this.broadcastState();
   },
 
