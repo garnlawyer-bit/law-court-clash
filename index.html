@@ -11,11 +11,32 @@
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
 </head>
 <body>
-  <!-- ขอบจอกะพริบสีแดงช่วงคัดค้าน 5 วินาที -->
+  <!-- เลเยอร์ Canvas โปร่งใสสำหรับยิงลูกไฟล่าค่าหัว & ลำแสงโยนสำนวน (Bezier Particles) -->
+  <canvas id="fxCanvas" class="fx-canvas"></canvas>
+
+  <!-- ขอบจอกะพริบสีแดงจังหวะหัวใจเต้นตึก-ตัก (ช่วงคัดค้าน & 3 วินาทีสุดท้าย) -->
   <div id="tensionVignette" class="tension-vignette"></div>
 
-  <!-- ป้ายกราฟิกพุ่งตัดจอ -->
+  <!-- ป้ายกราฟิกพุ่งตัดจอ + แบนเนอร์แตกร้าว + ตัวนับคอมโบคัดค้าน -->
   <div id="dramaticOverlay" class="dramatic-overlay"></div>
+  <div id="comboCounterOverlay" class="combo-counter-overlay"></div>
+
+  <!-- สนามดวลยิงเป้าบิน 5 เป้า (SKEET_SHOOT ARENA OVERLAY บนจอ 100vh) -->
+  <div id="skeetArenaOverlay" class="skeet-arena-overlay">
+    <div class="skeet-hud-top">
+      <div>
+        <div class="skeet-hud-badge">🎯 SKEET SHOOT • คำคัดค้านฟังขึ้น! ยิงมาตราที่ถูกต้อง!</div>
+        <div id="skeetPromptTitle" class="skeet-hud-title">เคหสถาน</div>
+      </div>
+      <div style="text-align:right;">
+        <div id="skeetWeaponStatus" class="skeet-weapon-pill ready">🔫 กระสุนพร้อมลั่นไก!</div>
+        <div id="skeetTimerText" class="skeet-timer-readout">4.5s</div>
+      </div>
+    </div>
+    <div id="skeetLaunchSmoke" class="skeet-launch-smoke"></div>
+    <div id="skeetTargetsLayer" class="skeet-targets-layer"></div>
+    <div id="skeetCalloutsLayer" class="skeet-callouts-layer"></div>
+  </div>
 
   <!-- แถบบนสุด (54px คงที่) -->
   <header class="court-topbar">
@@ -157,20 +178,16 @@
           </div>
 
           <div style="background:rgba(6,10,20,0.58); padding:10px 12px; border-radius:11px; border-left:3px solid var(--crimson-500);">
-            <strong style="color:#fca5a5;">2. ช่วงระทึก "คัดค้าน!!" (5 วินาที)</strong>
-            <div style="color:var(--text-muted); font-size:0.81rem; margin-top:2px;">
-              โชว์เลขที่ตอบแต่<b>ยังไม่เฉลย</b>! ใครมั่นใจว่าผิด กด <b>"คัดค้าน!!"</b> (<code>Spacebar</code>) ยิ่งกดไว ยิ่งได้โบนัสเปิดประเด็นเพิ่มสูงสุด <b>+30 แต้ม</b>!<br/>
-              • <b>ประท้วงเก้อ / อุปทานหมู่:</b> ถ้าเพื่อนตอบถูกอยู่แล้ว คนเปิดประเด็นคนแรกโดน <b>-70</b> คนแห่กดตามโดน <b>-50</b>!
+            <strong style="color:#fca5a5;">2. คัดค้าน!! (5 วิ) & ศาลสั่งเพิกถอนเอง (Sua Sponte 4 วิ)</strong>
+            <div style="color:var(--text-muted); font-size:0.8rem; margin-top:2px;">
+              โชว์เลขที่ตอบแต่<b>ยังไม่เฉลย</b>! กด <b>"คัดค้าน!!"</b> (<code>Spacebar</code>) รับโบนัสกดไวถึง <b>+30</b> (ถ้าเพื่อนถูกอยู่แล้ว โดน <b>-70 / -50</b>) • แต่ถ้าผิดแล้ว<b>ไม่มีใครกล้าค้าน</b> ศาลจะเปิด <b>FLASH RUSH 4 วิ</b> ชิงแต้มตกหล่น <b>+80</b> (พิมพ์ผิดไม่ติดลบ)!
             </div>
           </div>
 
           <div style="background:rgba(6,10,20,0.58); padding:10px 12px; border-radius:11px; border-left:3px solid #fb923c;">
-            <strong style="color:#fdba74;">3. ดวลพิมพ์แก้พร้อมกัน! (Blind Showdown 5.5 วินาที)</strong>
-            <div style="color:var(--text-muted); font-size:0.81rem; margin-top:2px;">
-              ถ้าคำตอบเดิมผิดจริง ผู้คัดค้านทุกคนพิมพ์เลขแก้แข่งความไว!<br/>
-              • 🥇 <b>ถูกไวอันดับ 1:</b> ฐาน 100 + โบนัสความไวกด&พิมพ์ (รวม <b>+110 ถึง +200 แต้ม</b>)<br/>
-              • 🥈 <b>ถูกตามหลัง:</b> ได้ตามสัดส่วนความเร็วของตัวเอง (<b>+55 ถึง +120 แต้ม</b>)<br/>
-              • 💥 <b>คัดค้านถูกจุดแต่พิมพ์เลขแก้ผิด:</b> หักเบาลงเหลือ <b>-40 แต้ม</b>
+            <strong style="color:#fdba74;">3. ดวลยิงเป้าบิน 5 เป้า! (Skeet Shoot 4.5 วิ) & อำนาจศาล 3 สิทธิ์</strong>
+            <div style="color:var(--text-muted); font-size:0.8rem; margin-top:2px;">
+              คำตอบเดิมผิดปุ๊บ ปล่อย<b>เป้าบิน 5 มาตรา</b>ให้ผู้คัดค้านเล็งยิง! (First Blood ถึง <b>+200</b> | ยิงเงาทองทัน <b>+50..120</b> | ยิงโดนเป้าหลอก <b>-30 & ปืนขัดลำกล้อง 1.5 วิ</b>) พร้อมสิทธิ์ <b>📜 โยนสำนวนให้ที่ 1</b>!
             </div>
           </div>
 
@@ -215,9 +232,11 @@
       <!-- โต๊ะกลาง-ขวา: สำรับไพ่ 3D (ซ้าย) + แผงเวลา/คะแนนความเร็ว/โต้ตอบ (ขวา) -->
       <section class="arena-table">
         <!-- สำรับไพ่มาตรากฎหมายทรงไพ่ป๊อก/ทาโรต์ 5:7 -->
-        <div class="playing-card-wrapper">
+        <div id="playingCardWrapper" class="playing-card-wrapper">
           <div class="deck-stack-layer s1"></div>
           <div class="deck-stack-layer s2"></div>
+          <!-- วงคลื่นกระแทกบนโต๊ะไม้โอ๊คตอนเฉลยคำพิพากษา -->
+          <div id="cardShockwaveRing" class="card-shockwave-ring"></div>
           <div class="card-3d-scene">
             <div id="card3dInner" class="card-3d-inner">
               <!-- หลังไพ่ -->
@@ -246,6 +265,9 @@
                   <div id="cardSectionTitle" class="card-section-title">เคหสถาน</div>
                   <div id="cardSectionSubtitle" class="card-section-subtitle" style="display:none;"></div>
                   <div id="cardBottomCaption" class="card-bottom-caption">ทายเลขมาตรากฎหมาย</div>
+
+                  <!-- ตราประทับยางคำพิพากษากระแทกมุมหน้าไพ่ -->
+                  <div id="verdictRubberStamp" class="verdict-rubber-stamp"></div>
                 </div>
               </div>
             </div>

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   ศาลเดือด ชิงมาตรา — Speed-Proportional Scoring Engine & Playing Card UI
+   ศาลเดือด ชิงมาตรา — Phase 2 Full Game Juice, Sua Sponte Rush & Tactical Perks
    ========================================================================== */
 
 const SoundFX = {
@@ -31,7 +31,7 @@ const SoundFX = {
     osc.type = type;
     osc.frequency.setValueAtTime(freq, now);
     if (slideTo) {
-      osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + duration);
     }
     gain.gain.setValueAtTime(vol, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
@@ -41,40 +41,191 @@ const SoundFX = {
     osc.stop(now + duration);
   },
 
+  // 2.1 เสียงค้อนไม้ทุบโต๊ะหนักๆ (Low-pass filtered noise + Sine pitch drop 180Hz -> 45Hz)
   gavel() {
     if (!this.enabled) return;
     this.init();
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    this.playTone(135, "triangle", 0.24, 0.45, 0, 42);
-    this.playTone(260, "sine", 0.11, 0.32, 0, 75);
 
-    const bufferSize = this.ctx.sampleRate * 0.09;
+    // Sine pitch drop 180Hz -> 45Hz
+    this.playTone(180, "sine", 0.26, 0.52, 0, 45);
+    this.playTone(290, "triangle", 0.12, 0.34, 0, 72);
+
+    // Low-pass filtered wood impact noise
+    const bufferSize = Math.floor(this.ctx.sampleRate * 0.11);
     const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
     const data = buffer.getChannelData(0);
     for (let i = 0; i < bufferSize; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.25));
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.24));
     }
     const noise = this.ctx.createBufferSource();
     noise.buffer = buffer;
     const filter = this.ctx.createBiquadFilter();
-    filter.type = "bandpass";
-    filter.frequency.value = 950;
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(720, now);
+    filter.frequency.exponentialRampToValueAtTime(160, now + 0.11);
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.36, now);
-    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.09);
+    gain.gain.setValueAtTime(0.46, now);
+    gain.gain.exponentialRampToValueAtTime(0.01, now + 0.11);
     noise.connect(filter);
     filter.connect(gain);
     gain.connect(this.ctx.destination);
     noise.start(now);
   },
 
+  // 2.1 Semitone Escalation เมื่อมีคนแห่กดคัดค้านคนที่ 2, 3, 4...
+  objectionEscalation(comboCount) {
+    if (!this.enabled) return;
+    const semitones = Math.min(16, Math.max(1, comboCount - 1));
+    const baseFreq = 440 * Math.pow(2, semitones / 12);
+    this.gavel();
+    this.playTone(baseFreq, "sawtooth", 0.16, 0.16, 0.02, baseFreq * 1.12);
+    this.playTone(baseFreq * 1.5, "triangle", 0.2, 0.18, 0.06);
+  },
+
+  // 2.1 เสียงแบนเนอร์คัดค้านแตกร้าวตอนประท้วงเก้อ
+  shatterBanner() {
+    if (!this.enabled) return;
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const bufLen = Math.floor(this.ctx.sampleRate * 0.22);
+    const buf = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.35));
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 1500;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.32, now);
+    g.gain.exponentialRampToValueAtTime(0.008, now + 0.22);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(this.ctx.destination);
+    src.start(now);
+
+    this.failTrombone();
+  },
+
+  // 2.2 เสียงตราเหล็กล็อกคำตอบ "ฉับ!" (Metallic Latch)
+  metallicLatch(order = 1) {
+    if (!this.enabled) return;
+    this.init();
+    if (!this.ctx) return;
+    const pitchBoost = Math.min(6, order - 1) * 75;
+    this.playTone(1280 + pitchBoost, "square", 0.055, 0.14, 0, 580);
+    this.playTone(1920 + pitchBoost, "triangle", 0.08, 0.18, 0.025, 860);
+  },
+
+  // 2.3 เสียงประทับตรายางลงหน้าไพ่ 3 มิติ
+  rubberStamp() {
+    this.playTone(155, "triangle", 0.14, 0.34, 0, 52);
+    this.playTone(420, "sine", 0.06, 0.15, 0.01, 140);
+  },
+
+  // 2.4 เสียงลูกไฟดูดค่าหัว + เหรียญกระทบป้ายคะแนน
+  bountyWhoosh() {
+    this.playTone(240, "sine", 0.42, 0.18, 0, 920);
+    this.playTone(1046.5, "triangle", 0.14, 0.22, 0.52);
+    this.playTone(1318.5, "triangle", 0.24, 0.24, 0.6);
+  },
+
+  // 2.5 เสียงหัวใจเต้น "ตึก-ตัก" & เข็มนาฬิกาเร่งจังหวะ 3 วินาทีสุดท้าย
+  heartbeatLubDub() {
+    this.playTone(68, "sine", 0.12, 0.32, 0, 38);
+    this.playTone(58, "sine", 0.14, 0.26, 0.16, 34);
+  },
+
+  // SKEET_SHOOT: เสียงดีดสปริงเครื่องยิงเป้าบิน "PULL! ฟิ้ววว!"
+  skeetPullLaunch() {
+    if (!this.enabled) return;
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    this.playTone(560, "triangle", 0.08, 0.2, 0, 210);
+    this.playTone(220, "sine", 0.32, 0.18, 0.04, 780);
+
+    const bufLen = Math.floor(this.ctx.sampleRate * 0.28);
+    const buf = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      d[i] = (Math.random() * 2 - 1) * Math.sin((i / bufLen) * Math.PI);
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(360, now + 0.03);
+    bp.frequency.exponentialRampToValueAtTime(1450, now + 0.28);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.24, now + 0.03);
+    g.gain.exponentialRampToValueAtTime(0.008, now + 0.31);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.ctx.destination);
+    src.start(now + 0.03);
+  },
+
+  // SKEET_SHOOT: เสียงยิงเป้าถูก แตกกระจายผสมระฆังทองคำ!
+  ceramicGoldShatter() {
+    if (!this.enabled) return;
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+
+    const bufLen = Math.floor(this.ctx.sampleRate * 0.22);
+    const buf = this.ctx.createBuffer(1, bufLen, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.28));
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 1850;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.36, now);
+    g.gain.exponentialRampToValueAtTime(0.008, now + 0.22);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(this.ctx.destination);
+    src.start(now);
+
+    // ระฆังทองคำกังวาน
+    this.playTone(1046.5, "triangle", 0.36, 0.24, 0.01);
+    this.playTone(1567.98, "sine", 0.44, 0.22, 0.04);
+    this.playTone(2093.0, "sine", 0.52, 0.16, 0.07);
+  },
+
+  // SKEET_SHOOT: เสียงกระสุนแฉลบเป้าเหล็ก "เช้งงง!"
+  bulletRicochet() {
+    if (!this.enabled) return;
+    this.init();
+    if (!this.ctx) return;
+    this.playTone(2450, "sawtooth", 0.15, 0.17, 0, 880);
+    this.playTone(3280, "triangle", 0.26, 0.16, 0.015, 1420);
+    this.playTone(185, "square", 0.09, 0.14, 0, 95);
+  },
+
+  dryGunClick() {
+    this.playTone(720, "square", 0.035, 0.1, 0, 320);
+  },
+
   cardFlip() {
     this.playTone(300, "sine", 0.11, 0.13, 0, 600);
   },
 
-  tick(urgent = false) {
-    this.playTone(urgent ? 880 : 620, "sine", 0.045, urgent ? 0.11 : 0.06);
+  tick(level = 0) {
+    // level 0 = normal, 1 = 0.5s urgent, 2 = 0.25s critical
+    const freq = level === 2 ? 1040 : level === 1 ? 860 : 620;
+    const vol = level === 2 ? 0.14 : level === 1 ? 0.1 : 0.06;
+    this.playTone(freq, "sine", 0.04, vol);
   },
 
   correct() {
@@ -99,6 +250,242 @@ const SoundFX = {
   }
 };
 
+/* ==========================================================================
+   2.4 FULL-SCREEN TRANSPARENT CANVAS BEZIER PARTICLE ENGINE
+   ========================================================================== */
+const CanvasFX = {
+  canvas: null,
+  ctx: null,
+  particles: [],
+  projectiles: [],
+  shards: [],
+  rafId: null,
+
+  init() {
+    this.canvas = document.getElementById("fxCanvas");
+    if (!this.canvas) return;
+    this.ctx = this.canvas.getContext("2d");
+    const resize = () => {
+      const dpr = window.devicePixelRatio || 1;
+      this.canvas.width = window.innerWidth * dpr;
+      this.canvas.height = window.innerHeight * dpr;
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    window.addEventListener("resize", resize);
+    resize();
+  },
+
+  getSeatCenter(playerId) {
+    const el = document.querySelector(`[data-seat-id="${playerId}"]`);
+    if (!el) return { x: window.innerWidth * 0.2, y: window.innerHeight * 0.4 };
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width * 0.65, y: r.top + r.height * 0.5 };
+  },
+
+  // ยิงเส้นแสงลูกไฟโค้ง Quadratic Bezier จากผู้เล่นต้นทาง -> ผู้เล่นปลายทาง
+  launchBezierStream(fromPlayerId, toPlayerId, palette = "bounty") {
+    if (!this.ctx) this.init();
+    if (!this.ctx) return;
+
+    const p0 = this.getSeatCenter(fromPlayerId);
+    const p2 = this.getSeatCenter(toPlayerId);
+    // จุดควบคุมโค้งออกมากลางโต๊ะบัลลังก์ให้เห็นเส้นโค้งชัดเจน
+    const midY = (p0.y + p2.y) / 2;
+    const p1 = {
+      x: Math.max(p0.x, p2.x) + 210,
+      y: midY - 65
+    };
+
+    const colors =
+      palette === "scroll"
+        ? ["#38bdf8", "#fde047", "#bae6fd"]
+        : ["#facc15", "#f97316", "#ef4444", "#fef08a"];
+
+    for (let i = 0; i < 14; i++) {
+      this.projectiles.push({
+        p0,
+        p1,
+        p2,
+        t: -i * 0.032,
+        speed: 0.028 + Math.random() * 0.006,
+        radius: 6.5 - i * 0.25,
+        color: colors[i % colors.length],
+        exploded: false
+      });
+    }
+
+    SoundFX.bountyWhoosh();
+    this.ensureLoop();
+  },
+
+  spawnBurst(x, y, color) {
+    for (let i = 0; i < 18; i++) {
+      const ang = (Math.PI * 2 * i) / 18 + Math.random() * 0.3;
+      const spd = 1.8 + Math.random() * 4.2;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        alpha: 1,
+        size: 2.5 + Math.random() * 3.5,
+        color
+      });
+    }
+  },
+
+  // SKEET_SHOOT: เป้าแตกกระจายเป็นชิ้นเซรามิกสีทอง 8 ชิ้นร่วงตามแรงโน้มถ่วง
+  spawnCeramicShatter(x, y) {
+    if (!this.ctx) this.init();
+    if (!this.ctx) return;
+    const colors = ["#fef08a", "#f59e0b", "#d97706", "#b45309", "#fde047"];
+    for (let i = 0; i < 8; i++) {
+      const ang = (Math.PI * 2 * i) / 8 + (Math.random() - 0.5) * 0.4;
+      const spd = 2.6 + Math.random() * 4.5;
+      this.shards.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 2.6,
+        gravity: 0.32,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 0.34,
+        w: 10 + Math.random() * 10,
+        h: 7 + Math.random() * 8,
+        alpha: 1,
+        color: colors[i % colors.length]
+      });
+    }
+    this.spawnBurst(x, y, "#fef08a");
+    this.ensureLoop();
+  },
+
+  // SKEET_SHOOT: ประกายไฟแฉลบออกด้านข้างเมื่อยิงโดนเป้าหลอก
+  spawnRicochetSparks(x, y) {
+    if (!this.ctx) this.init();
+    if (!this.ctx) return;
+    const dir = Math.random() < 0.5 ? -1 : 1;
+    const colors = ["#e2e8f0", "#fb923c", "#fde047", "#94a3b8"];
+    for (let i = 0; i < 14; i++) {
+      this.particles.push({
+        x,
+        y,
+        vx: dir * (3.2 + Math.random() * 5.8),
+        vy: (Math.random() - 0.5) * 4.6,
+        alpha: 1,
+        size: 2 + Math.random() * 2.8,
+        color: colors[i % colors.length]
+      });
+    }
+    this.ensureLoop();
+  },
+
+  ensureLoop() {
+    if (this.rafId) return;
+    const step = () => {
+      const ctx = this.ctx;
+      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+
+      // Update Bezier projectiles
+      for (let i = this.projectiles.length - 1; i >= 0; i--) {
+        const pr = this.projectiles[i];
+        pr.t += pr.speed;
+        if (pr.t < 0) continue;
+
+        if (pr.t >= 1) {
+          if (!pr.exploded) {
+            pr.exploded = true;
+            this.spawnBurst(pr.p2.x, pr.p2.y, pr.color);
+          }
+          this.projectiles.splice(i, 1);
+          continue;
+        }
+
+        const u = 1 - pr.t;
+        const x = u * u * pr.p0.x + 2 * u * pr.t * pr.p1.x + pr.t * pr.t * pr.p2.x;
+        const y = u * u * pr.p0.y + 2 * u * pr.t * pr.p1.y + pr.t * pr.t * pr.p2.y;
+
+        // Trail spark
+        this.particles.push({
+          x: x + (Math.random() - 0.5) * 6,
+          y: y + (Math.random() - 0.5) * 6,
+          vx: (Math.random() - 0.5) * 1.1,
+          vy: -0.6 - Math.random() * 1.1,
+          alpha: 0.85,
+          size: Math.max(1.8, pr.radius * 0.55),
+          color: pr.color
+        });
+
+        // Glowing orb head
+        ctx.save();
+        ctx.beginPath();
+        ctx.shadowBlur = 16;
+        ctx.shadowColor = pr.color;
+        ctx.fillStyle = pr.color;
+        ctx.arc(x, y, Math.max(2, pr.radius), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Update sparks
+      for (let i = this.particles.length - 1; i >= 0; i--) {
+        const pt = this.particles[i];
+        pt.x += pt.vx;
+        pt.y += pt.vy;
+        pt.alpha -= 0.036;
+        if (pt.alpha <= 0) {
+          this.particles.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.globalAlpha = pt.alpha;
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Update falling ceramic shards (gravity)
+      for (let i = this.shards.length - 1; i >= 0; i--) {
+        const sh = this.shards[i];
+        sh.x += sh.vx;
+        sh.vy += sh.gravity;
+        sh.y += sh.vy;
+        sh.rot += sh.vrot;
+        sh.alpha -= 0.022;
+        if (sh.alpha <= 0 || sh.y > window.innerHeight + 40) {
+          this.shards.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.globalAlpha = sh.alpha;
+        ctx.translate(sh.x, sh.y);
+        ctx.rotate(sh.rot);
+        ctx.fillStyle = sh.color;
+        ctx.strokeStyle = "#fef9c3";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(-sh.w * 0.5, -sh.h * 0.4);
+        ctx.lineTo(sh.w * 0.5, -sh.h * 0.2);
+        ctx.lineTo(sh.w * 0.3, sh.h * 0.5);
+        ctx.lineTo(-sh.w * 0.4, sh.h * 0.35);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      if (this.projectiles.length > 0 || this.particles.length > 0 || this.shards.length > 0) {
+        this.rafId = requestAnimationFrame(step);
+      } else {
+        this.rafId = null;
+      }
+    };
+    this.rafId = requestAnimationFrame(step);
+  }
+};
+
 function normalizeSectionAnswer(raw) {
   if (!raw) return "";
   let s = String(raw).trim();
@@ -114,7 +501,7 @@ function normalizeSectionAnswer(raw) {
 function formatUserTypedSection(raw) {
   const clean = String(raw || "").trim();
   if (!clean) return "— (ไม่ได้ตอบ)";
-  if (/^(มาตรา|ม\.)/i.test(clean)) return clean;
+  if (/^(มาตรา|ม\.|ข้อ)/i.test(clean)) return clean;
   return `มาตรา ${clean}`;
 }
 
@@ -131,33 +518,27 @@ function shuffleArray(arr) {
    SPEED-PROPORTIONAL SCORING FORMULAS
    ========================================================================== */
 const ScoreCalc = {
-  // รอบปกติ (15 วิ): ฐาน 60 + โบนัสความเร็วตามเสี้ยววินาที 0..90 = 60..150 แต้ม
-  turnPoints(remRatio) {
+  turnPoints(remRatio, multiplier = 1) {
     const r = Math.max(0, Math.min(1, remRatio));
-    return 60 + Math.round(90 * r);
+    return Math.round((60 + Math.round(90 * r)) * multiplier);
   },
 
-  // โบนัสความไวในการกดปุ่ม "คัดค้าน!!" ในช่วง 5 วินาที (0..30 สำหรับที่ 1, 0..20 สำหรับคนตาม)
   objectionPressBonus(objSpeedRatio, isFirstWinner) {
     const r = Math.max(0, Math.min(1, objSpeedRatio));
     return Math.round((isFirstWinner ? 30 : 20) * r);
   },
 
-  // คะแนนศึกดวลพิมพ์พร้อมกัน 5.5 วินาที (Blind Showdown)
-  // ที่ 1: ฐาน 100 + โบนัสกดไว(0..30) + โบนัสพิมพ์ไว(0..70) = 100..200 แต้ม (+ ค่าหัว 80 ถ้ามี)
-  // คนถูกตามหลัง: ฐาน 50 + โบนัสกดไว(0..20) + โบนัสพิมพ์ไว(0..50) = 50..120 แต้ม ตามความไวจริงของแต่ละคน
-  showdownPoints(objSpeedRatio, typeSpeedRatio, isFirstWinner, hasBounty) {
+  showdownPoints(objSpeedRatio, typeSpeedRatio, isFirstWinner, hasBounty, hasDoubleStakesSteal = false) {
     const rt = Math.max(0, Math.min(1, typeSpeedRatio));
     const pressBonus = this.objectionPressBonus(objSpeedRatio, isFirstWinner);
     if (isFirstWinner) {
       const typeBonus = Math.round(70 * rt);
-      return 100 + pressBonus + typeBonus + (hasBounty ? 80 : 0);
+      return 100 + pressBonus + typeBonus + (hasBounty ? 80 : 0) + (hasDoubleStakesSteal ? 60 : 0);
     }
     const typeBonus = Math.round(50 * rt);
     return 50 + pressBonus + typeBonus;
   },
 
-  // ไพ่ทองพิเศษ "ศึกชิงมาตรา" (12 วิ): ที่ 1 ได้ 120..240 แต้ม / คนถูกตามหลังได้ 70..140 แต้ม
   goldenPoints(speedRatio, isFirstWinner) {
     const r = Math.max(0, Math.min(1, speedRatio));
     return isFirstWinner ? 120 + Math.round(120 * r) : 70 + Math.round(70 * r);
@@ -173,14 +554,29 @@ const App = {
   isHost: true,
   myPlayerId: "p0",
   roomCode: "",
+  selectedCategory: "criminal",
 
   peer: null,
   connections: [],
   hostConn: null,
   bc: null,
 
+  // Local UI animation trackers (not serialized over network)
+  displayedScores: {},
+  typingPulseTimers: {},
+  lastTypingSentAt: 0,
+  lastDynamicTickBucket: -1,
+  lastHeartbeatBucket: -1,
+  privateClueForCardNo: -1,
+  privateClueText: "",
+  hostClockOffsetMs: 0,
+  skeetRafId: null,
+  skeetAfterimageTimeout: null,
+  myJammedUntilServer: 0,
+  renderedSkeetRoundKey: "",
+
   state: {
-    phase: "LOBBY",
+    phase: "LOBBY", // SHUFFLE | TURN | OBJECTION | SKEET_SHOOT | FLASH_RUSH | GOLDEN_RUSH | VERDICT | SUMMARY
     deckId: "crim_part1",
     deckBadge: "ประมวลกฎหมายอาญา",
     deckTitle: "ภาค ๑ บทบัญญัติทั่วไป & ลหุโทษ",
@@ -195,21 +591,32 @@ const App = {
     submittedAnswer: "",
     turnElapsedMs: 0,
     turnEarnedIfRight: 100,
-    objectors: [], // [{ playerId, name, pressedAt, objElapsedMs, objSpeedRatio }]
-    showdownAnswers: {}, // { playerId: { raw, submittedAt, elapsedMs, speedRatio } }
-    goldenAnswers: {},   // { playerId: { raw, submittedAt, elapsedMs, speedRatio } }
+    activeDoubleStakes: false,
+    activeCluePenalty: false,
+    objectors: [],
+    skeetTargets: [],        // 5 parabolic clay/scale targets
+    skeetHits: {},           // { playerId: { reactionMs, lockOrder } }
+    skeetDecoyPenalties: {}, // { playerId: count }
+    skeetJammedUntil: {},    // { playerId: serverEpochMs }
+    skeetFirstBlood: null,   // { playerId, name, reactionMs, shatteredAt, afterimageEndsAt }
+    flashAnswers: {},        // { playerId: { raw, submittedAt, elapsedMs } }
+    goldenAnswers: {},
     verdict: null,
     missedCards: [],
     autoAdvance: false
+  },
+
+  serverNow() {
+    return this.isHost ? Date.now() : Date.now() + this.hostClockOffsetMs;
   },
 
   claimedSeats: {},
   myClientId: "client_" + Math.random().toString(36).slice(2, 9),
   timerInterval: null,
   botTimeouts: [],
-  lastTickSec: -1,
 
   init() {
+    CanvasFX.init();
     this.populateDecks();
     this.renderRosterChips();
     this.bindEvents();
@@ -233,8 +640,6 @@ const App = {
     }, 2600);
   },
 
-  selectedCategory: "criminal",
-
   populateDecks() {
     const catContainer = document.getElementById("categoryTabs");
     const sel = document.getElementById("deckSelect");
@@ -246,7 +651,6 @@ const App = {
       { id: "special", label: "กฎหมายพิเศษ", icon: "🏛️" }
     ];
 
-    // ถ้าหมวดที่เลือกยังไม่มีไพ่ ให้เลือกหมวดแรกที่มีไพ่เป็นค่าเริ่มต้น
     if (!window.LAW_DECKS.some((d) => d.category === this.selectedCategory)) {
       const firstWithDeck = categories.find((cat) =>
         window.LAW_DECKS.some((d) => d.category === cat.id)
@@ -279,7 +683,6 @@ const App = {
                 transition:all 0.16s;
               "
               ${hasDecks ? "" : "disabled"}
-              title="${hasDecks ? `${cat.label} (${decksInCat.length} ชุด)` : `${cat.label} (รอเพิ่มข้อมูลไพ่)`}"
             >
               <div>${cat.icon} ${cat.label}</div>
               <div style="font-size:0.66rem; font-weight:500; opacity:0.8;">${hasDecks ? `${decksInCat.length} ภาค/ลักษณะ` : "รอเพิ่มไพ่"}</div>
@@ -475,7 +878,7 @@ const App = {
   },
 
   /* ========================================================================
-     NETWORKING (PEERJS + BROADCASTCHANNEL)
+     NETWORKING (PEERJS + BROADCASTCHANNEL + LIVE TYPING PULSES)
      ======================================================================== */
   setupOnlineHostRoom() {
     if (!this.roomCode) {
@@ -517,7 +920,12 @@ const App = {
           conn.on("open", () => {
             this.syncLobbyToClients();
             if (this.state.phase !== "LOBBY") {
-              conn.send({ type: "STATE_SYNC", state: this.state, serverNow: Date.now(), claimedSeats: this.claimedSeats });
+              conn.send({
+                type: "STATE_SYNC",
+                state: this.state,
+                serverNow: Date.now(),
+                claimedSeats: this.claimedSeats
+              });
             }
           });
           conn.on("data", (data) => this.handleNetworkMessage(data));
@@ -647,7 +1055,12 @@ const App = {
     if (msg.type === "HELLO_JOIN") {
       this.syncLobbyToClients();
       if (this.state.phase !== "LOBBY") {
-        this.broadcastFromHost({ type: "STATE_SYNC", state: this.state, serverNow: Date.now(), claimedSeats: this.claimedSeats });
+        this.broadcastFromHost({
+          type: "STATE_SYNC",
+          state: this.state,
+          serverNow: Date.now(),
+          claimedSeats: this.claimedSeats
+        });
       }
     } else if (msg.type === "CLAIM_SEAT") {
       Object.keys(this.claimedSeats).forEach((k) => {
@@ -663,10 +1076,17 @@ const App = {
       this.hostHandleTurnSubmit(msg.playerId, msg.answer);
     } else if (msg.type === "ACTION_OBJECTION") {
       this.hostHandleObjection(msg.playerId);
-    } else if (msg.type === "ACTION_SHOWDOWN_SUBMIT") {
-      this.hostHandleShowdownSubmit(msg.playerId, msg.answer);
+    } else if (msg.type === "ACTION_SHOOT_SKEET") {
+      this.hostHandleShootSkeet(msg.playerId, msg.targetId, msg.reactionMs);
+    } else if (msg.type === "ACTION_FLASH_SUBMIT") {
+      this.hostHandleFlashSubmit(msg.playerId, msg.answer);
     } else if (msg.type === "ACTION_GOLDEN_SUBMIT") {
       this.hostHandleGoldenSubmit(msg.playerId, msg.answer);
+    } else if (msg.type === "ACTION_USE_PERK") {
+      this.hostHandleUsePerk(msg.playerId, msg.perkKey);
+    } else if (msg.type === "TYPING_PULSE") {
+      this.applyLocalTypingPulse(msg.playerId);
+      this.broadcastFromHost({ type: "TYPING_PULSE", playerId: msg.playerId });
     }
   },
 
@@ -676,16 +1096,21 @@ const App = {
       this.rosterNames = msg.rosterNames;
       this.claimedSeats = msg.claimedSeats || {};
       this.renderJoinSeatPicker();
-    } else if (msg.type === "FX_SLASH") {
-      SoundFX.gavel();
-      this.showSlashBanner(msg.title, msg.subtitle);
+    } else if (msg.type === "FX_EVENT") {
+      this.playLocalFxEvent(msg);
+    } else if (msg.type === "TYPING_PULSE") {
+      this.applyLocalTypingPulse(msg.playerId);
+    } else if (msg.type === "LOCKED_IN") {
+      SoundFX.metallicLatch(msg.lockOrder || 1);
     } else if (msg.type === "STATE_SYNC") {
       const prevPhase = this.state.phase;
       const incoming = msg.state;
-      // ปรับชดเชยเวลาเครื่องผู้เล่นแต่ละบ้านให้ตรงกับนาฬิกาของ Host เป๊ะระดับมิลลิวินาที
-      if (msg.serverNow && incoming.phaseEndsAt > 0) {
-        const remFromHost = Math.max(0, incoming.phaseEndsAt - msg.serverNow);
-        incoming.phaseEndsAt = Date.now() + remFromHost;
+      if (msg.serverNow) {
+        this.hostClockOffsetMs = msg.serverNow - Date.now();
+        if (incoming.phaseEndsAt > 0) {
+          const remFromHost = Math.max(0, incoming.phaseEndsAt - msg.serverNow);
+          incoming.phaseEndsAt = Date.now() + remFromHost;
+        }
       }
       this.state = incoming;
       if (msg.claimedSeats) this.claimedSeats = msg.claimedSeats;
@@ -701,7 +1126,7 @@ const App = {
           if (this.state.phase === "TURN") SoundFX.cardFlip();
           if (this.state.phase === "GOLDEN_RUSH") SoundFX.goldenFanfare();
         }
-        this.renderArena();
+        this.renderArena(prevPhase !== "VERDICT" && this.state.phase === "VERDICT");
         this.startClientTimerLoop();
       }
     }
@@ -747,6 +1172,155 @@ const App = {
     });
   },
 
+  emitRoomFx(fxPayload) {
+    const msg = { type: "FX_EVENT", ...fxPayload };
+    this.playLocalFxEvent(msg);
+    if (this.isHost) this.broadcastFromHost(msg);
+  },
+
+  playLocalFxEvent(msg) {
+    if (msg.fx === "FIRST_OBJECTION") {
+      // 2.1 Hitstop 120ms + 250ms Screen Shake + Heavy Wood Gavel + Angled Velvet Banner
+      SoundFX.gavel();
+      document.body.classList.add("hitstop-freeze");
+      setTimeout(() => {
+        document.body.classList.remove("hitstop-freeze");
+        this.triggerShake250();
+        this.showSlashBanner("ขอคัดค้าน!!", msg.subtitle);
+      }, 120);
+    } else if (msg.fx === "COMBO_OBJECTION") {
+      // 2.1 Semitone Escalation + Combo Pop x2! -> x3! -> x4!
+      SoundFX.objectionEscalation(msg.count);
+      this.triggerShake250();
+      this.showComboCounter(msg.count, msg.name);
+    } else if (msg.fx === "SHATTER_OBJECTION") {
+      // 2.1 Shattering Objection Banner on False Objection
+      SoundFX.shatterBanner();
+      this.triggerShake250();
+      this.showShatteringBanner();
+    } else if (msg.fx === "SLASH") {
+      SoundFX.gavel();
+      this.triggerShake250();
+      this.showSlashBanner(msg.title, msg.subtitle);
+    } else if (msg.fx === "BEZIER") {
+      CanvasFX.launchBezierStream(msg.fromId, msg.toId, msg.palette || "bounty");
+    } else if (msg.fx === "FLOAT_DELTAS") {
+      (msg.items || []).forEach((it) => this.spawnSeatFloatingDelta(it.playerId, it.pts));
+    } else if (msg.fx === "SKEET_PULL") {
+      this.showSlashBanner("คำคัดค้านฟังขึ้น!!", "🎯 เตรียมยิงมาตราที่ถูกต้อง! (PULL!)");
+      setTimeout(() => {
+        SoundFX.skeetPullLaunch();
+        const smoke = document.getElementById("skeetLaunchSmoke");
+        if (smoke) {
+          smoke.classList.remove("puff");
+          void smoke.offsetWidth;
+          smoke.classList.add("puff");
+        }
+      }, 360);
+    } else if (msg.fx === "SKEET_FIRST_BLOOD") {
+      // 100ms Hitstop + Screen Shake + Ceramic/Gold Bell Shatter + Mid-air Callout
+      SoundFX.ceramicGoldShatter();
+      SoundFX.metallicLatch(msg.lockOrder || 1);
+      const pos = this.getSkeetDiscCenter(msg.targetId);
+      CanvasFX.spawnCeramicShatter(pos.screenX, pos.screenY);
+      this.spawnSkeetMidairCallout(
+        pos.pctX,
+        pos.pctY,
+        `🎯 ${msg.playerName} ยิงเข้าเป้า! (${(msg.reactionMs / 1000).toFixed(2)}s)`,
+        "hit"
+      );
+      document.body.classList.add("hitstop-freeze");
+      setTimeout(() => {
+        document.body.classList.remove("hitstop-freeze");
+        this.triggerShake250();
+      }, 100);
+    } else if (msg.fx === "SKEET_AFTERIMAGE_HIT") {
+      SoundFX.metallicLatch(msg.lockOrder || 2);
+      SoundFX.playTone(1318.5, "triangle", 0.22, 0.2);
+      const pos = this.getSkeetDiscCenter(msg.targetId);
+      CanvasFX.spawnBurst(pos.screenX, pos.screenY, "#fde047");
+      this.spawnSkeetMidairCallout(
+        pos.pctX,
+        pos.pctY + 7,
+        `⚡ ${msg.playerName} ยิงเงาทองทัน! (${(msg.reactionMs / 1000).toFixed(2)}s)`,
+        "hit"
+      );
+    } else if (msg.fx === "SKEET_RICOCHET") {
+      SoundFX.bulletRicochet();
+      if (msg.playerId === this.myPlayerId) {
+        this.myJammedUntilServer = msg.jammedUntilServer || this.serverNow() + 1500;
+      }
+      const pos = this.getSkeetDiscCenter(msg.targetId);
+      CanvasFX.spawnRicochetSparks(pos.screenX, pos.screenY);
+      this.spawnSkeetMidairCallout(
+        pos.pctX,
+        pos.pctY,
+        `💥 ${msg.playerName} -30 (แฉลบเป้าหลอก!)`,
+        "miss"
+      );
+      this.spawnSeatFloatingDelta(msg.playerId, -30);
+      const disc = document.getElementById(`skeet-target-${msg.targetId}`);
+      if (disc) disc.classList.add("ricochet-steel");
+    }
+  },
+
+  triggerShake250() {
+    document.body.classList.remove("shake-250");
+    void document.body.offsetWidth;
+    document.body.classList.add("shake-250");
+  },
+
+  showComboCounter(count, latestName) {
+    const el = document.getElementById("comboCounterOverlay");
+    if (!el) return;
+    el.innerHTML = `<div class="combo-badge-pop">🔥 ร่วมคัดค้าน x${count}! <div style="font-size:0.75rem; font-weight:600; color:var(--gold-200);">+ ${this.escapeHtml(latestName)} เข้าร่วม!</div></div>`;
+    clearTimeout(this._comboHideTimer);
+    this._comboHideTimer = setTimeout(() => {
+      el.innerHTML = "";
+    }, 1850);
+  },
+
+  showShatteringBanner() {
+    const overlay = document.getElementById("dramaticOverlay");
+    overlay.innerHTML = `
+      <div class="shatter-stage">
+        <div class="shatter-shard s-left"><div style="font-size:2rem;font-weight:900;color:#fff;">💥 ประท้วงเก้อ!</div></div>
+        <div class="shatter-shard s-mid"><div style="font-size:2rem;font-weight:900;color:#fde047;">⚡</div></div>
+        <div class="shatter-shard s-right"><div style="font-size:1.6rem;font-weight:900;color:#fca5a5;">ยกคำคัดค้าน!!</div></div>
+      </div>
+    `;
+    overlay.classList.add("show");
+    setTimeout(() => overlay.classList.remove("show"), 980);
+  },
+
+  spawnSeatFloatingDelta(playerId, pts) {
+    const seat = document.querySelector(`[data-seat-id="${playerId}"]`);
+    if (!seat || !pts) return;
+    const badge = document.createElement("div");
+    badge.className = `seat-floating-delta ${pts > 0 ? "pos" : "neg"}`;
+    badge.textContent = pts > 0 ? `+${pts}` : `${pts}`;
+    seat.appendChild(badge);
+    setTimeout(() => badge.remove(), 1400);
+  },
+
+  applyLocalTypingPulse(playerId) {
+    const seat = document.querySelector(`[data-seat-id="${playerId}"]`);
+    if (!seat) return;
+    seat.classList.add("typing-pulse");
+    clearTimeout(this.typingPulseTimers[playerId]);
+    this.typingPulseTimers[playerId] = setTimeout(() => {
+      seat.classList.remove("typing-pulse");
+    }, 340);
+  },
+
+  notifyMyTyping() {
+    const now = Date.now();
+    if (now - this.lastTypingSentAt < 140) return;
+    this.lastTypingSentAt = now;
+    this.applyLocalTypingPulse(this.myPlayerId);
+    this.sendToHost({ type: "TYPING_PULSE", playerId: this.myPlayerId });
+  },
+
   /* ========================================================================
      MATCH START & SEAT SHUFFLE
      ======================================================================== */
@@ -758,12 +1332,12 @@ const App = {
 
     SoundFX.init();
     this.clearBotTimers();
+    this.displayedScores = {};
 
     const deckId = document.getElementById("deckSelect").value;
     const deckMeta = window.LAW_DECKS.find((d) => d.id === deckId) || window.LAW_DECKS[0];
     const orderMode = document.getElementById("cardOrderSelect").value;
 
-    // เล่นครบทุกใบในภาค/ลักษณะที่เลือกทั้งหมด
     let pool = window.LAW_CARDS.filter((c) => c.deckId === deckMeta.id);
     if (orderMode === "shuffle") pool = shuffleArray(pool);
 
@@ -781,6 +1355,7 @@ const App = {
         ? "BOT"
         : this.claimedSeats[name] || (name === hostChosenName ? this.myClientId : null);
 
+      this.displayedScores["p" + idx] = 0;
       return {
         id: "p" + idx,
         name,
@@ -792,7 +1367,13 @@ const App = {
         steals: 0,
         assists: 0,
         falseObjections: 0,
-        fastestSec: null
+        fastestSec: null,
+        // 1.3 การ์ดอำนาจศาลประจำตัว (ใช้ได้คนละ 1 ครั้งต่อแมตช์)
+        perks: {
+          passCase: true,
+          doubleStakes: true,
+          rangeClue: true
+        }
       };
     });
 
@@ -816,8 +1397,15 @@ const App = {
       submittedAnswer: "",
       turnElapsedMs: 0,
       turnEarnedIfRight: 150,
+      activeDoubleStakes: false,
+      activeCluePenalty: false,
       objectors: [],
-      showdownAnswers: {},
+      skeetTargets: [],
+      skeetHits: {},
+      skeetDecoyPenalties: {},
+      skeetJammedUntil: {},
+      skeetFirstBlood: null,
+      flashAnswers: {},
       goldenAnswers: {},
       verdict: null,
       missedCards: [],
@@ -837,12 +1425,12 @@ const App = {
       SoundFX.shuffleTick();
       if (ticks >= 9) {
         clearInterval(anim);
-        SoundFX.gavel();
         const firstPlayer = this.state.players[0];
-        this.triggerSlashAcrossRoom(
-          "เปิดบัลลังก์!",
-          `สุ่มคิวสำเร็จ! "${firstPlayer.name}" ได้จั่วไพ่ใบแรก`
-        );
+        this.emitRoomFx({
+          fx: "SLASH",
+          title: "เปิดบัลลังก์!",
+          subtitle: `สุ่มคิวสำเร็จ! "${firstPlayer.name}" ได้จั่วไพ่ใบแรก`
+        });
         setTimeout(() => {
           if (this.isHost) this.beginCardRound();
         }, 1050);
@@ -851,10 +1439,106 @@ const App = {
   },
 
   /* ========================================================================
-     ROUND & SPEED-SCORING PHASE MACHINE
+     1.3 TACTICAL PERKS (โยนสำนวน / เดิมพัน x2 / ส่องช่วงเลข)
+     ======================================================================== */
+  useMyPerk(perkKey) {
+    this.sendToHost({
+      type: "ACTION_USE_PERK",
+      playerId: this.myPlayerId,
+      perkKey
+    });
+  },
+
+  hostHandleUsePerk(playerId, perkKey) {
+    if (this.state.phase !== "TURN") return;
+    const turnPlayer = this.getCurrentTurnPlayer();
+    if (!turnPlayer || turnPlayer.id !== playerId) return;
+    if (!turnPlayer.perks || !turnPlayer.perks[perkKey]) return;
+
+    const now = Date.now();
+    const elapsed = now - this.state.phaseStartedAt;
+
+    if (perkKey === "passCase") {
+      // กดใช้ได้เฉพาะภายใน 4.0 วินาทีแรกของ TURN ตัวเอง!
+      if (elapsed > 4300) {
+        if (playerId === this.myPlayerId) {
+          this.showToast("⏰ โยนสำนวนต้องกดใช้ภายใน 4 วินาทีแรกของการเปิดไพ่!");
+        }
+        return;
+      }
+      turnPlayer.perks.passCase = false;
+
+      // หาคนที่คะแนนอยู่อันดับ 1 (หากตัวเองอยู่อันดับ 1 จะโยนให้คนอื่นที่คะแนนสูงสุดถัดไป)
+      const others = this.state.players.filter((p) => p.id !== turnPlayer.id);
+      const target = [...others].sort((a, b) => b.score - a.score)[0];
+      if (!target) return;
+
+      this.clearBotTimers();
+      const targetIdx = this.state.players.findIndex((p) => p.id === target.id);
+      this.state.turnIndex = targetIdx;
+      this.state.phaseStartedAt = now;
+      this.state.phaseDurationMs = 15000;
+      this.state.phaseEndsAt = now + 15000;
+
+      this.emitRoomFx({ fx: "BEZIER", fromId: turnPlayer.id, toId: target.id, palette: "scroll" });
+      this.emitRoomFx({
+        fx: "SLASH",
+        title: "📜 โยนสำนวน!!",
+        subtitle: `${turnPlayer.name} โยนไพ่ให้ผู้นำคะแนน "${target.name}" ตอบแทน!`
+      });
+
+      this.scheduleBotTurnIfNeeded();
+      this.broadcastState();
+      this.renderArena();
+      this.startHostPhaseTimer();
+    } else if (perkKey === "doubleStakes") {
+      turnPlayer.perks.doubleStakes = false;
+      this.state.activeDoubleStakes = true;
+      this.emitRoomFx({
+        fx: "SLASH",
+        title: "⚡ เดิมพันสองเท่า!",
+        subtitle: `${turnPlayer.name} มั่นใจจัด! ตอบถูกแต้มความเร็ว x2!`
+      });
+      this.broadcastState();
+      this.renderArena();
+    } else if (perkKey === "rangeClue") {
+      turnPlayer.perks.rangeClue = false;
+      this.state.activeCluePenalty = true;
+      this.broadcastState();
+      this.renderArena();
+    }
+  },
+
+  computeRangeClueText(card) {
+    const ans = card.answer;
+    if (/^\d+\(\d+/.test(ans)) {
+      const base = ans.split("(")[0];
+      return `💡 คำใบ้ศาล: อยู่ในมาตรา ${base} วงเล็บอนุมาตรา (...)`;
+    }
+    const slash = ans.match(/^(\d+)\/(\d+)$/);
+    if (slash) {
+      return `💡 คำใบ้ศาล: เป็นมาตราทับ ขึ้นต้นด้วย "${slash[1]}/..."`;
+    }
+    const suf = ans.match(/^(\d+)(ทวิ|ตรี|จัตวา|เบญจ|ฉ)$/);
+    if (suf) {
+      const n = parseInt(suf[1], 10);
+      return `💡 คำใบ้ศาล: ช่วงมาตรา ${Math.max(1, n - 4)}–${n + 4} และมีคำต่อท้าย (ทวิ/ตรี/จัตวา)`;
+    }
+    const num = parseInt(ans, 10);
+    if (!isNaN(num)) {
+      const lo = Math.max(1, num - 5);
+      const hi = num + 5;
+      return `💡 คำใบ้ศาล: เลขมาตราอยู่ในช่วง ${lo} ถึง ${hi}`;
+    }
+    return `💡 คำใบ้ศาล: สังเกตหมวดของ ${card.law}`;
+  },
+
+  /* ========================================================================
+     ROUND & PHASE STATE MACHINE
      ======================================================================== */
   beginCardRound() {
     this.clearBotTimers();
+    document.getElementById("comboCounterOverlay").innerHTML = "";
 
     if (this.state.cardIndex >= this.state.cards.length) {
       this.finishMatch();
@@ -869,18 +1553,31 @@ const App = {
     this.state.submittedAnswer = "";
     this.state.turnElapsedMs = 0;
     this.state.turnEarnedIfRight = 150;
+    this.state.activeDoubleStakes = false;
+    this.state.activeCluePenalty = false;
     this.state.objectors = [];
-    this.state.showdownAnswers = {};
+    this.state.skeetTargets = [];
+    this.state.skeetHits = {};
+    this.state.skeetDecoyPenalties = {};
+    this.state.skeetJammedUntil = {};
+    this.state.skeetFirstBlood = null;
+    this.state.flashAnswers = {};
     this.state.goldenAnswers = {};
     this.state.verdict = null;
     this.state.phaseStartedAt = now;
+    this.myJammedUntilServer = 0;
+    this.stopSkeetLoop();
 
     if (isGolden) {
       this.state.phase = "GOLDEN_RUSH";
       this.state.phaseDurationMs = 12000;
       this.state.phaseEndsAt = now + 12000;
       SoundFX.goldenFanfare();
-      this.triggerSlashAcrossRoom("✨ ไพ่ทองศึกชิงมาตรา!", "ไร้คิว! ยิ่งพิมพ์ถูกไว คะแนนความเร็วยิ่งพุ่ง (สูงสุด +240)!");
+      this.emitRoomFx({
+        fx: "SLASH",
+        title: "✨ ไพ่ทองศึกชิงมาตรา!",
+        subtitle: "ไร้คิว! ยิ่งพิมพ์ถูกไว คะแนนความเร็วยิ่งพุ่ง (สูงสุด +240)!"
+      });
       this.scheduleBotsForGolden();
     } else {
       this.state.phase = "TURN";
@@ -897,35 +1594,83 @@ const App = {
 
   startHostPhaseTimer() {
     if (this.timerInterval) clearInterval(this.timerInterval);
-    this.lastTickSec = -1;
+    this.lastDynamicTickBucket = -1;
+    this.lastHeartbeatBucket = -1;
 
     this.timerInterval = setInterval(() => {
       const remMs = Math.max(0, this.state.phaseEndsAt - Date.now());
       this.updateTimerAndLiveScoreUI(remMs, this.state.phaseDurationMs);
-
-      const secCeil = Math.ceil(remMs / 1000);
-      if (
-        (this.state.phase === "OBJECTION" || this.state.phase === "SHOWDOWN") &&
-        secCeil > 0 &&
-        secCeil !== this.lastTickSec
-      ) {
-        this.lastTickSec = secCeil;
-        SoundFX.tick(this.state.phase === "OBJECTION");
-      }
+      this.processDynamicTensionAudioAndVignette(remMs);
 
       if (remMs <= 0) {
         clearInterval(this.timerInterval);
         this.onHostPhaseTimeout();
       }
-    }, 55);
+    }, 50);
   },
 
   startClientTimerLoop() {
     if (this.timerInterval) clearInterval(this.timerInterval);
+    this.lastDynamicTickBucket = -1;
+    this.lastHeartbeatBucket = -1;
+
     this.timerInterval = setInterval(() => {
       const remMs = Math.max(0, this.state.phaseEndsAt - Date.now());
       this.updateTimerAndLiveScoreUI(remMs, this.state.phaseDurationMs);
-    }, 55);
+      this.processDynamicTensionAudioAndVignette(remMs);
+    }, 50);
+  },
+
+  // 2.5 บรรยากาศบีบหัวใจ 3 วินาทีสุดท้าย (Heartbeat Vignette & 1.0s -> 0.5s -> 0.25s Dynamic Tick)
+  processDynamicTensionAudioAndVignette(remMs) {
+    const p = this.state.phase;
+    const isTimedPhase =
+      p === "TURN" || p === "OBJECTION" || p === "SKEET_SHOOT" || p === "FLASH_RUSH" || p === "GOLDEN_RUSH";
+    const vig = document.getElementById("tensionVignette");
+    if (!isTimedPhase || remMs <= 0) {
+      vig.classList.remove("active", "final-3s");
+      return;
+    }
+
+    // Re-enable/disable Pass the Case button cleanly when crossing 4.0s elapsed in TURN
+    if (p === "TURN") {
+      const passBtn = document.getElementById("perkBtnPassCase");
+      if (passBtn && !passBtn.classList.contains("used")) {
+        const elapsed = Date.now() - this.state.phaseStartedAt;
+        passBtn.disabled = elapsed > 4000;
+      }
+    }
+
+    if (remMs <= 3000) {
+      vig.classList.remove("active");
+      vig.classList.add("final-3s");
+
+      // หัวใจเต้น "ตึก-ตัก" ทุก 1 วินาทีในช่วง 3 วินาทีสุดท้าย
+      const hbBucket = Math.ceil(remMs / 1000);
+      if (hbBucket !== this.lastHeartbeatBucket) {
+        this.lastHeartbeatBucket = hbBucket;
+        SoundFX.heartbeatLubDub();
+      }
+
+      // เข็มนาฬิกาเร่งจังหวะ: 3.0..1.0s = ทุก 0.5s | 1.0..0.0s = ทุก 0.25s!
+      const intervalMs = remMs <= 1000 ? 250 : 500;
+      const tickBucket = Math.ceil(remMs / intervalMs);
+      if (tickBucket !== this.lastDynamicTickBucket) {
+        this.lastDynamicTickBucket = tickBucket;
+        SoundFX.tick(remMs <= 1000 ? 2 : 1);
+      }
+    } else {
+      vig.classList.remove("final-3s");
+      vig.classList.toggle("active", p === "OBJECTION");
+
+      if (p === "OBJECTION" || p === "SKEET_SHOOT" || p === "FLASH_RUSH") {
+        const secBucket = Math.ceil(remMs / 1000);
+        if (secBucket !== this.lastDynamicTickBucket) {
+          this.lastDynamicTickBucket = secBucket;
+          SoundFX.tick(0);
+        }
+      }
+    }
   },
 
   onHostPhaseTimeout() {
@@ -934,8 +1679,10 @@ const App = {
       this.hostHandleTurnSubmit(this.getCurrentTurnPlayer().id, "");
     } else if (this.state.phase === "OBJECTION") {
       this.evaluateAfterObjectionWindow();
-    } else if (this.state.phase === "SHOWDOWN") {
-      this.evaluateShowdownResults();
+    } else if (this.state.phase === "SKEET_SHOOT") {
+      this.evaluateSkeetResults();
+    } else if (this.state.phase === "FLASH_RUSH") {
+      this.evaluateFlashRushResults();
     } else if (this.state.phase === "GOLDEN_RUSH") {
       this.evaluateGoldenResults();
     }
@@ -950,7 +1697,7 @@ const App = {
   },
 
   /* ========================================================================
-     USER INPUT TRIGGERS
+     USER INPUT SUBMISSIONS
      ======================================================================== */
   submitMyTurnAnswer() {
     const inp = document.getElementById("turnAnswerInput");
@@ -979,13 +1726,41 @@ const App = {
     });
   },
 
-  submitMyShowdownAnswer() {
-    const inp = document.getElementById("showdownInput");
+  shootSkeetTarget(targetId) {
+    const s = this.state;
+    if (s.phase !== "SKEET_SHOOT") return;
+    if (!s.objectors.some((o) => o.playerId === this.myPlayerId)) return;
+    if (s.skeetHits && s.skeetHits[this.myPlayerId]) return;
+
+    const nowSrv = this.serverNow();
+    const jammedUntil = Math.max(
+      this.myJammedUntilServer || 0,
+      (s.skeetJammedUntil && s.skeetJammedUntil[this.myPlayerId]) || 0
+    );
+    if (nowSrv < jammedUntil) {
+      SoundFX.dryGunClick();
+      return;
+    }
+
+    const target = (s.skeetTargets || []).find((t) => t.id === targetId);
+    if (!target || nowSrv < target.startAt) return;
+
+    const reactionMs = Math.max(80, Math.round(nowSrv - target.startAt));
+    this.sendToHost({
+      type: "ACTION_SHOOT_SKEET",
+      playerId: this.myPlayerId,
+      targetId,
+      reactionMs
+    });
+  },
+
+  submitMyFlashAnswer() {
+    const inp = document.getElementById("flashInput");
     if (!inp) return;
     const val = inp.value.trim();
     if (!val) return;
     this.sendToHost({
-      type: "ACTION_SHOWDOWN_SUBMIT",
+      type: "ACTION_FLASH_SUBMIT",
       playerId: this.myPlayerId,
       answer: val
     });
@@ -1023,7 +1798,7 @@ const App = {
   },
 
   /* ========================================================================
-     HOST RESOLUTION WITH FRACTIONAL-SECOND SPEED SCORING
+     HOST RESOLUTION: OBJECTION DOMINO, SUA SPONTE RUSH & SKEET SHOOT
      ======================================================================== */
   hostHandleTurnSubmit(playerId, rawAnswer) {
     if (this.state.phase !== "TURN") return;
@@ -1035,9 +1810,13 @@ const App = {
     const elapsedMs = Math.max(0, Math.min(this.state.phaseDurationMs, now - this.state.phaseStartedAt));
     const remRatio = Math.max(0, 1 - elapsedMs / this.state.phaseDurationMs);
 
+    let mult = 1;
+    if (this.state.activeDoubleStakes) mult *= 2;
+    if (this.state.activeCluePenalty) mult *= 0.75;
+
     this.state.submittedAnswer = String(rawAnswer || "").trim();
     this.state.turnElapsedMs = elapsedMs;
-    this.state.turnEarnedIfRight = ScoreCalc.turnPoints(remRatio);
+    this.state.turnEarnedIfRight = ScoreCalc.turnPoints(remRatio, mult);
 
     this.state.phase = "OBJECTION";
     this.state.phaseStartedAt = now;
@@ -1064,7 +1843,6 @@ const App = {
     const objElapsedMs = Math.max(0, Math.min(5000, now - this.state.phaseStartedAt));
     const objSpeedRatio = Math.max(0, 1 - objElapsedMs / 5000);
 
-    const isFirstObjector = this.state.objectors.length === 0;
     this.state.objectors.push({
       playerId: p.id,
       name: p.name,
@@ -1073,12 +1851,18 @@ const App = {
       objSpeedRatio
     });
 
-    SoundFX.gavel();
-    if (isFirstObjector) {
-      this.triggerSlashAcrossRoom(
-        "คัดค้าน!!",
-        `${p.name} กดคัดค้านใน ${(objElapsedMs / 1000).toFixed(1)} วินาที!`
-      );
+    const count = this.state.objectors.length;
+    if (count === 1) {
+      this.emitRoomFx({
+        fx: "FIRST_OBJECTION",
+        subtitle: `${p.name} เปิดประเด็นคัดค้านใน ${(objElapsedMs / 1000).toFixed(2)} วินาที!`
+      });
+    } else {
+      this.emitRoomFx({
+        fx: "COMBO_OBJECTION",
+        count,
+        name: p.name
+      });
     }
 
     this.broadcastState();
@@ -1093,13 +1877,15 @@ const App = {
 
   evaluateAfterObjectionWindow() {
     this.clearBotTimers();
+    document.getElementById("comboCounterOverlay").innerHTML = "";
+
     const card = this.getCurrentCard();
     const turnPlayer = this.getCurrentTurnPlayer();
     const isTurnRight =
       normalizeSectionAnswer(this.state.submittedAnswer) === normalizeSectionAnswer(card.answer);
-    const turnSec = Number((this.state.turnElapsedMs / 1000).toFixed(1));
+    const turnSec = Number((this.state.turnElapsedMs / 1000).toFixed(2));
 
-    // 1. ไม่มีใครกดคัดค้าน
+    // 1. ไม่มีใครกดคัดค้านเลยใน 5.0 วินาที
     if (this.state.objectors.length === 0) {
       if (isTurnRight) {
         const pts = this.state.turnEarnedIfRight;
@@ -1109,38 +1895,45 @@ const App = {
         this.trackFastestTime(turnPlayer, turnSec);
         SoundFX.correct();
 
+        this.emitRoomFx({ fx: "FLOAT_DELTAS", items: [{ playerId: turnPlayer.id, pts }] });
+
         const fireMsg =
           turnPlayer.streak >= 3 ? ` • 🔥 ไฟลุก ${turnPlayer.streak} ใบติด (ค่าหัว +80)` : "";
 
         this.enterVerdictPhase({
           type: "correct",
-          headline: `✅ ถูกต้อง! (${card.displaySection}) — ตอบไวใน ${turnSec} วินาที!`,
-          subtext: `${turnPlayer.name} รับคะแนนความเร็ว +${pts} แต้ม (ฐาน 60 + โบนัสความไว +${pts - 60})${fireMsg}`,
-          deltas: [{ name: turnPlayer.name, pts: +pts, note: `⏱️ ${turnSec} วิ` }],
-          submissions: []
+          stampText: "คำตอบชอบด้วยกฎหมาย",
+          stampClass: "stamp-valid",
+          headline: `✅ ถูกต้อง! (${card.displaySection}) — ตอบใน ${turnSec.toFixed(2)}s!`,
+          subtext: `${turnPlayer.name} รับคะแนนความเร็ว +${pts} แต้ม${fireMsg}`,
+          deltas: [{ name: turnPlayer.name, pts: +pts, note: `⏱️ ${turnSec.toFixed(2)}s` }],
+          photoFinish: null
         });
       } else {
+        // 1.2 กติกาใหม่: ศาลสั่งเพิกถอนเอง (Sua Sponte Rush 4.0s)!
         turnPlayer.streak = 0;
-        this.recordMissedCard(card);
-        SoundFX.failTrombone();
+        const now = Date.now();
+        this.state.phase = "FLASH_RUSH";
+        this.state.phaseStartedAt = now;
+        this.state.phaseDurationMs = 4000;
+        this.state.phaseEndsAt = now + 4000;
+        this.state.flashAnswers = {};
 
-        const hasTyped = Boolean(this.state.submittedAnswer);
-        this.enterVerdictPhase({
-          type: "bluff",
-          headline: hasTyped
-            ? `🕵️ เนียนสำเร็จ! หลุดรอดสายตาทั้งห้อง!`
-            : `⏰ หมดเวลา และไม่มีผู้ใดกดคัดค้านชิงตอบ!`,
-          subtext: hasTyped
-            ? `${turnPlayer.name} ตอบว่า "${formatUserTypedSection(this.state.submittedAnswer)}" ซึ่งผิด แต่ไม่มีใครกล้าคัดค้าน!`
-            : `เฉลยคือ ${card.displaySection}`,
-          deltas: [],
-          submissions: []
+        this.emitRoomFx({
+          fx: "SLASH",
+          title: "⚖️ ศาลตรวจพบข้อผิดพลาดเอง!",
+          subtitle: "FLASH RUSH 4.0 วิ! ชิงแต้มตกหล่น +80 (พิมพ์ผิดไม่ติดลบ!)"
         });
+
+        this.scheduleBotsForFlashRush();
+        this.broadcastState();
+        this.renderArena();
+        this.startHostPhaseTimer();
       }
       return;
     }
 
-    // 2. มีคนกดคัดค้าน แต่คำตอบเดิม "ถูกอยู่แล้ว" -> หักแต้มตามสัดส่วนความรับผิด! (คนเปิดประเด็น -70, คนแห่ตาม -50)
+    // 2. มีคนกดคัดค้าน แต่คำตอบเดิม "ถูกอยู่แล้ว" -> แบนเนอร์แตกร้าว + ตัวเลขสีแดงเด้งพร้อมกัน!
     if (isTurnRight) {
       const pts = this.state.turnEarnedIfRight;
       turnPlayer.score += pts;
@@ -1148,7 +1941,9 @@ const App = {
       turnPlayer.correctTurns += 1;
       this.trackFastestTime(turnPlayer, turnSec);
 
-      const deltas = [{ name: turnPlayer.name, pts: +pts, note: `ตอบถูกใน ${turnSec} วิ` }];
+      const deltas = [{ name: turnPlayer.name, pts: +pts, note: `ตอบถูก ${turnSec.toFixed(2)}s` }];
+      const floatItems = [{ playerId: turnPlayer.id, pts: +pts }];
+
       this.state.objectors.forEach((obj, idx) => {
         const pl = this.state.players.find((x) => x.id === obj.playerId);
         if (pl) {
@@ -1160,138 +1955,435 @@ const App = {
             pts: penalty,
             note: idx === 0 ? "เปิดประเด็นเก้อ!" : "อุปทานหมู่กดตาม!"
           });
+          floatItems.push({ playerId: pl.id, pts: penalty });
         }
       });
 
-      SoundFX.gavel();
-      SoundFX.failTrombone();
-      const multi = this.state.objectors.length >= 2;
+      this.emitRoomFx({ fx: "SHATTER_OBJECTION" });
+      this.emitRoomFx({ fx: "FLOAT_DELTAS", items: floatItems });
 
+      const multi = this.state.objectors.length >= 2;
       this.enterVerdictPhase({
         type: "hysteria",
+        stampText: "ยกคำคัดค้าน!",
+        stampClass: "stamp-dismissed",
         headline: multi
           ? `💥 อุปทานหมู่! ประท้วงเก้อยกแผง (${this.state.objectors.length} คน)!`
           : `💥 ประท้วงเก้อ! ${turnPlayer.name} ตอบถูกอยู่แล้ว!`,
-        subtext: `${turnPlayer.name} รับ +${pts} แต้ม • ผู้เปิดประเด็นถูกหัก -70 และผู้แห่กดตามถูกหัก -50 แต้ม!`,
+        subtext: `${turnPlayer.name} รับ +${pts} แต้ม • ผู้เปิดประเด็น -70 และผู้แห่กดตาม -50 แต้ม!`,
         deltas,
-        submissions: []
+        photoFinish: null
       });
       return;
     }
 
-    // 3. คำตอบเดิม "ผิดจริง!" -> เปิดศึกดวลพิมพ์พร้อมกัน 5.5 วินาที
+    // 3. คำตอบเดิม "ผิดจริง!" -> เปิดสนามดวลยิงเป้าบิน 5 เป้า (SKEET_SHOOT 4.5s + 0.4s PULL windup)!
     const now = Date.now();
-    this.state.phase = "SHOWDOWN";
+    this.state.phase = "SKEET_SHOOT";
     this.state.phaseStartedAt = now;
-    this.state.phaseDurationMs = 5500;
-    this.state.phaseEndsAt = now + 5500;
-    this.state.showdownAnswers = {};
+    this.state.phaseDurationMs = 5050;
+    this.state.phaseEndsAt = now + 5050;
+    this.state.skeetTargets = this.createSkeetTargets(card, this.state.submittedAnswer, now);
+    this.state.skeetHits = {};
+    this.state.skeetDecoyPenalties = {};
+    this.state.skeetJammedUntil = {};
+    this.state.skeetFirstBlood = null;
 
     SoundFX.gavel();
-    this.scheduleBotsForShowdown();
+    this.emitRoomFx({ fx: "SKEET_PULL" });
+    this.scheduleBotsForSkeetShoot();
     this.broadcastState();
     this.renderArena();
     this.startHostPhaseTimer();
   },
 
-  hostHandleShowdownSubmit(playerId, rawAnswer) {
-    if (this.state.phase !== "SHOWDOWN") return;
-    if (!this.state.objectors.some((o) => o.playerId === playerId)) return;
-    if (this.state.showdownAnswers[playerId]) return;
+  /* ========================================================================
+     1.2 SUA SPONTE FLASH RUSH (4.0s — +80 แต้มตกหล่น ไม่มีติดลบ)
+     ======================================================================== */
+  hostHandleFlashSubmit(playerId, rawAnswer) {
+    if (this.state.phase !== "FLASH_RUSH") return;
+    const turnPlayer = this.getCurrentTurnPlayer();
+    if (playerId === turnPlayer.id) return; // คนตอบผิดเดิมหมดสิทธิ์ชิงรอบนี้
+    if (this.state.flashAnswers[playerId]) return;
 
     const now = Date.now();
-    const elapsedMs = Math.max(0, Math.min(this.state.phaseDurationMs, now - this.state.phaseStartedAt));
-    const speedRatio = Math.max(0, 1 - elapsedMs / this.state.phaseDurationMs);
+    const elapsedMs = Math.max(0, Math.min(4000, now - this.state.phaseStartedAt));
+    const lockOrder = Object.keys(this.state.flashAnswers).length + 1;
 
-    this.state.showdownAnswers[playerId] = {
+    this.state.flashAnswers[playerId] = {
       raw: String(rawAnswer || "").trim(),
       submittedAt: now,
       elapsedMs,
-      speedRatio
+      lockOrder
     };
 
-    const allSubmitted = this.state.objectors.every(
-      (o) => Boolean(this.state.showdownAnswers[o.playerId])
-    );
+    SoundFX.metallicLatch(lockOrder);
+    this.broadcastFromHost({ type: "LOCKED_IN", playerId, lockOrder });
 
-    if (allSubmitted) {
+    const eligible = this.state.players.filter((p) => p.id !== turnPlayer.id);
+    const allDone = eligible.every((p) => Boolean(this.state.flashAnswers[p.id]));
+    if (allDone) {
       if (this.timerInterval) clearInterval(this.timerInterval);
-      this.evaluateShowdownResults();
+      this.evaluateFlashRushResults();
     } else {
       this.broadcastState();
       this.renderArena();
     }
   },
 
-  evaluateShowdownResults() {
+  evaluateFlashRushResults() {
     this.clearBotTimers();
     const card = this.getCurrentCard();
     const turnPlayer = this.getCurrentTurnPlayer();
     const targetNorm = normalizeSectionAnswer(card.answer);
 
-    const hadBounty = turnPlayer.streak >= 3;
-    turnPlayer.streak = 0;
-
-    const evaluated = this.state.objectors.map((obj) => {
-      const sub = this.state.showdownAnswers[obj.playerId];
-      const raw = sub ? sub.raw : "";
-      const submittedAt = sub ? sub.submittedAt : Infinity;
-      const elapsedMs = sub ? sub.elapsedMs : 5500;
-      const speedRatio = sub ? sub.speedRatio : 0;
-      const isCorrect = Boolean(raw) && normalizeSectionAnswer(raw) === targetNorm;
-      return {
-        playerId: obj.playerId,
-        name: obj.name,
-        raw,
-        submittedAt,
-        elapsedMs,
-        speedRatio,
-        objSpeedRatio: obj.objSpeedRatio || 0,
-        objSec: Number(((obj.objElapsedMs || 2000) / 1000).toFixed(1)),
-        typeSec: Number((elapsedMs / 1000).toFixed(1)),
-        isCorrect
-      };
-    });
+    const eligible = this.state.players.filter((p) => p.id !== turnPlayer.id);
+    const evaluated = eligible
+      .filter((p) => Boolean(this.state.flashAnswers[p.id]))
+      .map((p) => {
+        const sub = this.state.flashAnswers[p.id];
+        const isCorrect = normalizeSectionAnswer(sub.raw) === targetNorm;
+        return {
+          player: p,
+          raw: sub.raw,
+          submittedAt: sub.submittedAt,
+          elapsedMs: sub.elapsedMs,
+          sec: Number((sub.elapsedMs / 1000).toFixed(2)),
+          isCorrect
+        };
+      });
 
     const winners = evaluated
       .filter((e) => e.isCorrect)
       .sort((a, b) => a.submittedAt - b.submittedAt);
 
     const deltas = [];
-    const submissions = evaluated.map((e) => ({
-      name: e.name,
-      typed: e.raw ? `ม.${e.raw.replace(/^(มาตรา|ม\.)\s*/i, "")} (${e.typeSec}วิ)` : "ไม่ทันเวลา",
-      isCorrect: e.isCorrect
-    }));
+    const floatItems = [];
 
     if (winners.length > 0) {
       SoundFX.correct();
       winners.forEach((w, idx) => {
-        const pl = this.state.players.find((p) => p.id === w.playerId);
+        const pts = idx === 0 ? 80 : 40;
+        w.player.score += pts;
+        if (idx === 0) w.player.steals += 1;
+        else w.player.assists += 1;
+        this.trackFastestTime(w.player, w.sec);
+        deltas.push({
+          name: w.player.name,
+          pts: +pts,
+          note: idx === 0 ? `⚡ คว้าแต้มศาลเพิกถอน ${w.sec.toFixed(2)}s` : `⚡ ตอบทัน ${w.sec.toFixed(2)}s`
+        });
+        floatItems.push({ playerId: w.player.id, pts: +pts });
+      });
+      this.emitRoomFx({ fx: "FLOAT_DELTAS", items: floatItems });
+    } else {
+      SoundFX.failTrombone();
+      this.recordMissedCard(card);
+    }
+
+    const photoFinish = this.buildPhotoFinishData(evaluated, 4000);
+
+    this.enterVerdictPhase({
+      type: winners.length > 0 ? "steal" : "bluff",
+      stampText: winners.length > 0 ? "พิพากษากลับ!" : "ศาลสั่งเพิกถอน!",
+      stampClass: "stamp-overturned",
+      headline:
+        winners.length > 0
+          ? `⚖️ ศาลเพิกถอนเอง! ${winners[0].player.name} คว้าแต้มตกหล่น +80 ใน ${winners[0].sec.toFixed(2)}s!`
+          : `⚖️ ศาลสั่งเพิกถอนคำตอบเดิม! (ไม่มีผู้ใดชิงตอบถูกใน 4 วิ)`,
+      subtext: `คำตอบเดิมของ ${turnPlayer.name} (${formatUserTypedSection(this.state.submittedAnswer)}) ผิด • รอบนี้พิมพ์ผิดไม่ติดลบ`,
+      deltas,
+      photoFinish
+    });
+  },
+
+  /* ========================================================================
+     SKEET_SHOOT (5-TARGET PARABOLIC CLAY DISC DUEL, 4.5s + 0.6s AFTERIMAGE)
+     ======================================================================== */
+  generateSmartDecoys(card, wrongTurnAnswer) {
+    const picked = [card.answer];
+    const seen = new Set([normalizeSectionAnswer(card.answer)]);
+
+    const tryAdd = (raw) => {
+      if (!raw) return false;
+      const clean = String(raw)
+        .trim()
+        .replace(/^(มาตรา|ม\.|ม|ข้อ)\s*/i, "")
+        .trim();
+      if (!clean || clean.length > 18) return false;
+      const norm = normalizeSectionAnswer(clean);
+      if (!norm || seen.has(norm)) return false;
+      seen.add(norm);
+      picked.push(clean);
+      return true;
+    };
+
+    // ชั้นที่ 1: เลขพี่น้องใกล้เคียง ±1..2 หรือสลับเลขทับ/วงเล็บ/ทวิ-ตรี (ดักคนจำสับสน!)
+    for (let attempt = 0; attempt < 4 && picked.length < 2; attempt++) {
+      tryAdd(this.generatePlausibleWrongAnswer(card));
+    }
+
+    // ชั้นที่ 4 (ใส่ก่อนเพื่อให้ติดชัวร์ถ้ามี): เลขคำตอบผิดที่เจ้าของคิวเพิ่งพิมพ์พลาด!
+    const cleanedWrong = String(wrongTurnAnswer || "")
+      .trim()
+      .replace(/^(มาตรา|ม\.|ม|ข้อ)\s*/i, "")
+      .trim();
+    if (cleanedWrong && /\d/.test(cleanedWrong)) {
+      tryAdd(cleanedWrong);
+    }
+
+    // ชั้นที่ 2-3: สุ่มเลขมาตราจริงใบอื่นจากสำรับภาค/ลักษณะเดียวกัน (same deckId)
+    const sameDeck = shuffleArray(
+      (window.LAW_CARDS || []).filter((c) => c.deckId === card.deckId)
+    );
+    for (const c of sameDeck) {
+      if (picked.length >= 5) break;
+      tryAdd(c.answer);
+    }
+
+    // Fallback กรณีสำรับเล็กมาก (< 5 ใบ): ดึงจากกฎหมายเดียวกันหรือบวกลบเลขข้างเคียง
+    if (picked.length < 5) {
+      const sameLaw = shuffleArray(
+        (window.LAW_CARDS || []).filter((c) => c.law === card.law)
+      );
+      for (const c of sameLaw) {
+        if (picked.length >= 5) break;
+        tryAdd(c.answer);
+      }
+    }
+    const baseNum = parseInt(card.answer, 10) || 59;
+    let step = 1;
+    while (picked.length < 5) {
+      tryAdd(String(Math.max(1, baseNum + step)));
+      if (picked.length < 5 && baseNum - step >= 1) {
+        tryAdd(String(baseNum - step));
+      }
+      step++;
+    }
+
+    return shuffleArray(picked.slice(0, 5));
+  },
+
+  createSkeetTargets(card, wrongTurnAnswer, hostNow) {
+    const answers = this.generateSmartDecoys(card, wrongTurnAnswer);
+    const startAt = hostNow + 400; // ดีเลย์ 0.4s ให้เตรียมเล็งหลังเสียง PULL!
+    const endSlots = shuffleArray([16, 33, 50, 67, 84]);
+
+    return answers.map((ans, idx) => {
+      const startX = 14 + idx * 18 + (Math.random() * 4 - 2);
+      const duration = Math.round(4300 + Math.random() * 320); // ~4.3s - 4.62s
+      const endX = endSlots[idx];
+      const vx = (endX - startX) / (duration / 1000);
+      const peakY = 50 + Math.random() * 24; // จุดยอดพาราโบลา 50%..74% ไม่ทับ HUD ด้านบน
+
+      return {
+        id: idx,
+        ans,
+        label: `ม. ${ans}`,
+        isCorrect: normalizeSectionAnswer(ans) === normalizeSectionAnswer(card.answer),
+        startX: Number(startX.toFixed(2)),
+        vx: Number(vx.toFixed(2)),
+        peakY: Number(peakY.toFixed(2)),
+        duration,
+        startAt,
+        ricocheted: false
+      };
+    });
+  },
+
+  hostHandleShootSkeet(playerId, targetId, clientReactionMs) {
+    if (this.state.phase !== "SKEET_SHOOT") return;
+    if (!this.state.objectors.some((o) => o.playerId === playerId)) return;
+    if (this.state.skeetHits[playerId]) return;
+
+    const now = Date.now();
+    if (now < (this.state.skeetJammedUntil[playerId] || 0)) return;
+
+    const pl = this.state.players.find((p) => p.id === playerId);
+    const target = (this.state.skeetTargets || []).find((t) => t.id === targetId);
+    if (!pl || !target || now < target.startAt - 60) return;
+
+    const hostElapsed = Math.max(80, now - target.startAt);
+    const rawClientMs = Number(clientReactionMs) || hostElapsed;
+    // Lag-Fair Hit Detection: ยึด reactionMs ฝั่งผู้ยิง (คุมขอบเขตป้องกันค่าผิดปกติ)
+    const fairReactionMs = Math.max(
+      80,
+      Math.min(hostElapsed + 180, Math.max(hostElapsed - 450, Math.round(rawClientMs)))
+    );
+
+    // กรณียิงโดน "เป้าหลอก" -> แฉลบเหล็ก หัก -30 ทันที & ปืนขัดลำกล้อง 1.5 วินาที!
+    if (!target.isCorrect) {
+      target.ricocheted = true;
+      pl.score -= 30;
+      pl.falseObjections += 1;
+      this.state.skeetDecoyPenalties[playerId] =
+        (this.state.skeetDecoyPenalties[playerId] || 0) + 1;
+      const jammedUntilServer = now + 1500;
+      this.state.skeetJammedUntil[playerId] = jammedUntilServer;
+
+      this.emitRoomFx({
+        fx: "SKEET_RICOCHET",
+        playerId: pl.id,
+        playerName: pl.name,
+        targetId: target.id,
+        jammedUntilServer
+      });
+
+      this.broadcastState();
+      this.renderArena();
+      return;
+    }
+
+    // กรณียิงโดน "เป้ามาตราที่ถูกต้อง" (หรือเงาทองคำ 0.6s หลัง First Blood!)
+    if (
+      this.state.skeetFirstBlood &&
+      now > this.state.skeetFirstBlood.afterimageEndsAt + 140
+    ) {
+      return;
+    }
+
+    const lockOrder = Object.keys(this.state.skeetHits).length + 1;
+    this.state.skeetHits[playerId] = {
+      reactionMs: fairReactionMs,
+      lockOrder
+    };
+
+    if (!this.state.skeetFirstBlood) {
+      this.state.skeetFirstBlood = {
+        playerId: pl.id,
+        name: pl.name,
+        reactionMs: fairReactionMs,
+        shatteredAt: now,
+        afterimageEndsAt: now + 600
+      };
+
+      this.emitRoomFx({
+        fx: "SKEET_FIRST_BLOOD",
+        playerId: pl.id,
+        playerName: pl.name,
+        targetId: target.id,
+        reactionMs: fairReactionMs,
+        lockOrder
+      });
+
+      clearTimeout(this.skeetAfterimageTimeout);
+      const allObjectorsHit =
+        Object.keys(this.state.skeetHits).length >= this.state.objectors.length;
+      this.skeetAfterimageTimeout = setTimeout(
+        () => {
+          if (this.state.phase === "SKEET_SHOOT") this.evaluateSkeetResults();
+        },
+        allObjectorsHit ? 520 : 660
+      );
+    } else {
+      this.emitRoomFx({
+        fx: "SKEET_AFTERIMAGE_HIT",
+        playerId: pl.id,
+        playerName: pl.name,
+        targetId: target.id,
+        reactionMs: fairReactionMs,
+        lockOrder
+      });
+
+      const allObjectorsHit =
+        Object.keys(this.state.skeetHits).length >= this.state.objectors.length;
+      if (allObjectorsHit) {
+        clearTimeout(this.skeetAfterimageTimeout);
+        this.skeetAfterimageTimeout = setTimeout(() => {
+          if (this.state.phase === "SKEET_SHOOT") this.evaluateSkeetResults();
+        }, 380);
+      }
+    }
+
+    this.broadcastState();
+    this.renderArena();
+  },
+
+  evaluateSkeetResults() {
+    if (this.state.phase !== "SKEET_SHOOT") return;
+    clearTimeout(this.skeetAfterimageTimeout);
+    this.clearBotTimers();
+    if (this.timerInterval) clearInterval(this.timerInterval);
+
+    const card = this.getCurrentCard();
+    const turnPlayer = this.getCurrentTurnPlayer();
+    const hadBounty = turnPlayer.streak >= 3;
+    const hadDoubleStakes = this.state.activeDoubleStakes;
+    turnPlayer.streak = 0;
+
+    const evaluated = this.state.objectors.map((obj) => {
+      const hit = this.state.skeetHits[obj.playerId];
+      const decoyCount = this.state.skeetDecoyPenalties[obj.playerId] || 0;
+      const reactionMs = hit ? hit.reactionMs : 4500;
+      const shootSpeedRatio = hit ? Math.max(0, Math.min(1, 1 - reactionMs / 4500)) : 0;
+      const pl = this.state.players.find((p) => p.id === obj.playerId);
+
+      return {
+        player: pl,
+        playerId: obj.playerId,
+        name: obj.name,
+        raw: hit
+          ? `🎯 ยิงถูก (${card.displaySection})`
+          : decoyCount > 0
+          ? `💥 ยิงแฉลบเป้าหลอก x${decoyCount}`
+          : "",
+        elapsedMs: reactionMs,
+        speedRatio: shootSpeedRatio,
+        objSpeedRatio: obj.objSpeedRatio || 0,
+        sec: Number((reactionMs / 1000).toFixed(2)),
+        isCorrect: Boolean(hit),
+        decoyCount
+      };
+    });
+
+    // เรียงผู้ชนะจากค่า reactionMs ที่น้อยที่สุด (Lag-Fair Ranking!)
+    const winners = evaluated
+      .filter((e) => e.isCorrect)
+      .sort((a, b) => a.elapsedMs - b.elapsedMs);
+
+    const deltas = [];
+    const floatItems = [];
+
+    if (winners.length > 0) {
+      SoundFX.correct();
+      winners.forEach((w, idx) => {
+        const pl = w.player;
         if (!pl) return;
         const isFirst = idx === 0;
         const pts = ScoreCalc.showdownPoints(
           w.objSpeedRatio,
           w.speedRatio,
           isFirst,
-          isFirst && hadBounty
+          isFirst && hadBounty,
+          isFirst && hadDoubleStakes
         );
         pl.score += pts;
-        this.trackFastestTime(pl, w.typeSec);
+        this.trackFastestTime(pl, w.sec);
+        floatItems.push({ playerId: pl.id, pts: +pts });
+
+        const decoyNote = w.decoyCount > 0 ? ` (หักแฉลบ -${w.decoyCount * 30} แล้ว)` : "";
 
         if (isFirst) {
           pl.steals += 1;
+          if (hadBounty) {
+            this.emitRoomFx({
+              fx: "BEZIER",
+              fromId: turnPlayer.id,
+              toId: pl.id,
+              palette: "bounty"
+            });
+          }
           deltas.push({
             name: pl.name,
             pts: +pts,
-            note: `🥇 ฉกไวสุด ${w.typeSec} วิ${hadBounty ? " + ค่าหัว!" : ""}`
+            note: `🎯 First Blood ${w.sec.toFixed(2)}s${hadBounty ? " + ค่าหัว 🔥!" : ""}${decoyNote}`
           });
         } else {
           pl.assists += 1;
           deltas.push({
             name: pl.name,
             pts: +pts,
-            note: `🥈 พิมพ์ถูกใน ${w.typeSec} วิ`
+            note: `⚡ ยิงเงาทองทัน ${w.sec.toFixed(2)}s${decoyNote}`
           });
         }
       });
@@ -1300,38 +2392,259 @@ const App = {
       this.recordMissedCard(card);
     }
 
-    // คัดค้านถูกจุดแต่พิมพ์เลขแก้ผิด -> หักสัดส่วนเหมาะสม -40 แต้ม
     evaluated
       .filter((e) => !e.isCorrect)
       .forEach((loser) => {
-        const pl = this.state.players.find((p) => p.id === loser.playerId);
-        if (pl) {
-          pl.score -= 40;
-          pl.falseObjections += 1;
+        const pl = loser.player;
+        if (!pl) return;
+        if (loser.decoyCount > 0) {
+          // หัก -30 ไปแล้วสดๆ ตอนยิงโดนเป้าหลอก แสดงสรุปในรายการคะแนนรอบนี้
           deltas.push({
             name: pl.name,
-            pts: -40,
-            note: "💥 แก้เลขไม่ถูก"
+            pts: -30 * loser.decoyCount,
+            note: `💥 ยิงโดนเป้าหลอก (${loser.decoyCount} นัด)`
           });
+        } else {
+          // กดคัดค้านแล้วปล่อยเป้าตกพื้นโดยไม่ลั่นไกโดนเป้าถูกเลย หัก -30
+          pl.score -= 30;
+          pl.falseObjections += 1;
+          deltas.push({ name: pl.name, pts: -30, note: "💨 ปล่อยเป้าตกพื้น!" });
+          floatItems.push({ playerId: pl.id, pts: -30 });
         }
       });
 
+    if (floatItems.length > 0) {
+      this.emitRoomFx({ fx: "FLOAT_DELTAS", items: floatItems });
+    }
+
+    const photoFinish = this.buildPhotoFinishData(evaluated, 4500);
+
     const headline =
       winners.length > 0
-        ? `🦅 ${winners[0].name} ขโมยซีนสำเร็จใน ${winners[0].typeSec} วินาที!`
-        : `💥 คัดค้านถูกจุด แต่ไม่มีใครพิมพ์เลขมาตราถูกเลย!`;
+        ? `🎯 ${winners[0].name} ส่องเป้าแตกกลางอากาศ! First Blood ใน ${winners[0].sec.toFixed(2)} วินาที!`
+        : `💨 เป้าบินตกพื้นหมด! ไม่มีผู้คัดค้านคนใดยิงถูกเป้า ${card.displaySection}!`;
 
     this.enterVerdictPhase({
       type: winners.length > 0 ? "steal" : "hysteria",
+      stampText: winners.length > 0 ? "พิพากษากลับ!" : "ศาลสั่งเพิกถอน!",
+      stampClass: "stamp-overturned",
       headline,
-      subtext: `คำตอบเดิมของ ${turnPlayer.name} (${formatUserTypedSection(this.state.submittedAnswer)}) ผิด • เฉลยคือ ${card.displaySection}`,
+      subtext: `คำตอบเดิมของ ${turnPlayer.name} (${formatUserTypedSection(this.state.submittedAnswer)}) ผิด • เป้าจริงคือ ${card.displaySection}`,
       deltas,
-      submissions
+      photoFinish
     });
   },
 
+  getSkeetDiscCenter(targetId) {
+    const arena = document.getElementById("skeetArenaOverlay");
+    const el = document.getElementById(`skeet-target-${targetId}`);
+    if (el && arena) {
+      const r = el.getBoundingClientRect();
+      const ar = arena.getBoundingClientRect();
+      const cx = r.left + r.width * 0.5;
+      const cy = r.top + r.height * 0.5;
+      const pctX = ar.width > 0 ? ((cx - ar.left) / ar.width) * 100 : 50;
+      const pctY = ar.height > 0 ? ((ar.bottom - cy) / ar.height) * 100 : 50;
+      return { screenX: cx, screenY: cy, pctX, pctY };
+    }
+    return {
+      screenX: window.innerWidth * 0.6,
+      screenY: window.innerHeight * 0.5,
+      pctX: 50,
+      pctY: 50
+    };
+  },
+
+  spawnSkeetMidairCallout(pctX, pctY, text, kind = "hit") {
+    const layer = document.getElementById("skeetCalloutsLayer");
+    if (!layer) return;
+    const tag = document.createElement("div");
+    tag.className = `skeet-midair-callout ${kind}`;
+    tag.style.left = `${Math.max(14, Math.min(86, pctX))}%`;
+    tag.style.bottom = `${Math.max(14, Math.min(84, pctY))}%`;
+    tag.textContent = text;
+    layer.appendChild(tag);
+    setTimeout(() => tag.remove(), 1550);
+  },
+
+  syncSkeetOverlayDOM() {
+    const overlay = document.getElementById("skeetArenaOverlay");
+    if (!overlay) return;
+    const s = this.state;
+
+    if (s.phase !== "SKEET_SHOOT" || !s.skeetTargets || s.skeetTargets.length === 0) {
+      this.stopSkeetLoop();
+      return;
+    }
+
+    const card = this.getCurrentCard();
+    overlay.classList.add("open");
+    document.getElementById("skeetPromptTitle").textContent = `🂡 "${card.title}" (${card.law})`;
+
+    const roundKey = `${s.cardIndex}_${s.skeetTargets[0].startAt}`;
+    const layer = document.getElementById("skeetTargetsLayer");
+    if (this.renderedSkeetRoundKey !== roundKey) {
+      this.renderedSkeetRoundKey = roundKey;
+      document.getElementById("skeetCalloutsLayer").innerHTML = "";
+      layer.innerHTML = s.skeetTargets
+        .map(
+          (t) => `
+          <div
+            id="skeet-target-${t.id}"
+            class="skeet-disc"
+            style="left:${t.startX}%; bottom:-18%;"
+            onpointerdown="event.preventDefault(); App.shootSkeetTarget(${t.id});"
+          >
+            <span class="skeet-disc-emblem">⚖️ มาตรา</span>
+            <span class="skeet-disc-label">${this.escapeHtml(t.label)}</span>
+          </div>
+        `
+        )
+        .join("");
+    }
+
+    // Sync ricochet/afterimage classes immediately
+    s.skeetTargets.forEach((t) => {
+      const el = document.getElementById(`skeet-target-${t.id}`);
+      if (!el) return;
+      el.classList.toggle("ricochet-steel", Boolean(t.ricocheted));
+    });
+
+    this.ensureSkeetLoop();
+  },
+
+  ensureSkeetLoop() {
+    if (this.skeetRafId) return;
+    const step = () => {
+      const s = this.state;
+      const overlay = document.getElementById("skeetArenaOverlay");
+      if (!overlay || s.phase !== "SKEET_SHOOT") {
+        this.stopSkeetLoop();
+        return;
+      }
+
+      const nowSrv = this.serverNow();
+      const amObjector = s.objectors.some((o) => o.playerId === this.myPlayerId);
+      const alreadyHit = Boolean(s.skeetHits && s.skeetHits[this.myPlayerId]);
+      const jammedUntil = Math.max(
+        this.myJammedUntilServer || 0,
+        (s.skeetJammedUntil && s.skeetJammedUntil[this.myPlayerId]) || 0
+      );
+      const jamRemMs = Math.max(0, jammedUntil - nowSrv);
+      const isJammed = jamRemMs > 0;
+
+      overlay.classList.toggle("shooter-active", amObjector && !alreadyHit && !isJammed);
+      overlay.classList.toggle("weapon-jammed", amObjector && !alreadyHit && isJammed);
+
+      const pill = document.getElementById("skeetWeaponStatus");
+      if (pill) {
+        if (!amObjector) {
+          pill.className = "skeet-weapon-pill spectator";
+          pill.textContent = "👀 โหมดผู้ชม (เฉพาะผู้กดคัดค้านมีสิทธิ์ยิง)";
+        } else if (alreadyHit) {
+          pill.className = "skeet-weapon-pill ready";
+          pill.textContent = "🎯 คุณยิงเข้าเป้าสำเร็จแล้ว!";
+        } else if (isJammed) {
+          pill.className = "skeet-weapon-pill jammed";
+          pill.textContent = `❌ ปืนขัดลำกล้อง! รีโหลด ${(jamRemMs / 1000).toFixed(1)}s`;
+        } else {
+          pill.className = "skeet-weapon-pill ready";
+          pill.textContent = "🔫 กระสุนพร้อม! คลิกยิงมาตราที่ถูก!";
+        }
+      }
+
+      const remPhaseMs = Math.max(0, s.phaseEndsAt - Date.now());
+      const timerTxt = document.getElementById("skeetTimerText");
+      if (timerTxt) timerTxt.textContent = `${Math.min(4.5, remPhaseMs / 1000).toFixed(1)}s`;
+
+      const fb = s.skeetFirstBlood;
+      (s.skeetTargets || []).forEach((t) => {
+        const el = document.getElementById(`skeet-target-${t.id}`);
+        if (!el) return;
+
+        const elapsed = nowSrv - t.startAt;
+        const progress = elapsed / t.duration;
+
+        if (progress < 0 || progress > 1.06) {
+          el.style.opacity = "0";
+          el.style.pointerEvents = "none";
+          return;
+        }
+
+        // สมการพาราโบลาซิงก์ตามเวลา serverNow()
+        const xPercent = t.startX + t.vx * (elapsed / 1000);
+        const yPercent = 4 * t.peakY * progress * (1 - progress);
+
+        el.style.opacity = "";
+        el.style.pointerEvents = amObjector && !alreadyHit ? "auto" : "none";
+        el.style.left = `${xPercent}%`;
+        el.style.bottom = `${yPercent}%`;
+
+        if (t.isCorrect && fb) {
+          if (nowSrv <= fb.afterimageEndsAt) {
+            el.classList.add("golden-afterimage");
+            el.classList.remove("shattered-gone");
+          } else {
+            el.classList.add("shattered-gone");
+          }
+        } else {
+          el.classList.remove("golden-afterimage", "shattered-gone");
+        }
+      });
+
+      this.skeetRafId = requestAnimationFrame(step);
+    };
+    this.skeetRafId = requestAnimationFrame(step);
+  },
+
+  stopSkeetLoop() {
+    if (this.skeetRafId) {
+      cancelAnimationFrame(this.skeetRafId);
+      this.skeetRafId = null;
+    }
+    this.renderedSkeetRoundKey = "";
+    const overlay = document.getElementById("skeetArenaOverlay");
+    if (overlay) {
+      overlay.classList.remove("open", "shooter-active", "weapon-jammed");
+    }
+  },
+
+  buildPhotoFinishData(evaluatedList, maxMs) {
+    if (!evaluatedList || evaluatedList.length === 0) return null;
+    const sorted = [...evaluatedList].sort((a, b) => {
+      if (a.isCorrect !== b.isCorrect) return a.isCorrect ? -1 : 1;
+      return a.elapsedMs - b.elapsedMs;
+    });
+
+    const correctOnes = sorted.filter((x) => x.isCorrect);
+    let diffBanner = "";
+    if (correctOnes.length >= 2) {
+      const diffSec = ((correctOnes[1].elapsedMs - correctOnes[0].elapsedMs) / 1000).toFixed(2);
+      diffBanner = `🏁 Photo-Finish: 🥇 ${correctOnes[0].name || correctOnes[0].player.name} (${correctOnes[0].sec.toFixed(2)}s) — เฉือนอันดับ 2 ไปเพียง ${diffSec} วินาที!`;
+    } else if (correctOnes.length === 1) {
+      diffBanner = `🏁 เวลาส่งคำตอบ: 🥇 ${correctOnes[0].name || correctOnes[0].player.name} ล็อกคำตอบแม่นยำใน ${correctOnes[0].sec.toFixed(2)} วินาที!`;
+    } else {
+      diffBanner = `🏁 บันทึกความไวในการส่งคำตอบ (ไม่มีผู้ตอบถูก):`;
+    }
+
+    const rows = sorted.slice(0, 4).map((item, idx) => {
+      const nm = item.name || item.player?.name || "";
+      const pct = Math.max(12, Math.min(100, Math.round((1 - item.elapsedMs / maxMs) * 85 + 15)));
+      return {
+        name: nm,
+        typed: item.raw || "หมดเวลา",
+        secText: item.raw ? `${item.sec.toFixed(2)}s` : "—",
+        pct,
+        barClass: item.isCorrect ? (idx === 0 ? "win" : "ok") : "bad",
+        icon: item.isCorrect ? (idx === 0 ? "🥇" : "🥈") : "❌"
+      };
+    });
+
+    return { diffBanner, rows };
+  },
+
   /* ========================================================================
-     GOLDEN CARD ("ไพ่ทองศึกชิงมาตรา") SPEED SCORING
+     GOLDEN CARD ("ไพ่ทองศึกชิงมาตรา")
      ======================================================================== */
   hostHandleGoldenSubmit(playerId, rawAnswer) {
     if (this.state.phase !== "GOLDEN_RUSH") return;
@@ -1340,13 +2653,18 @@ const App = {
     const now = Date.now();
     const elapsedMs = Math.max(0, Math.min(this.state.phaseDurationMs, now - this.state.phaseStartedAt));
     const speedRatio = Math.max(0, 1 - elapsedMs / this.state.phaseDurationMs);
+    const lockOrder = Object.keys(this.state.goldenAnswers).length + 1;
 
     this.state.goldenAnswers[playerId] = {
       raw: String(rawAnswer || "").trim(),
       submittedAt: now,
       elapsedMs,
-      speedRatio
+      speedRatio,
+      lockOrder
     };
+
+    SoundFX.metallicLatch(lockOrder);
+    this.broadcastFromHost({ type: "LOCKED_IN", playerId, lockOrder });
 
     const allDone = this.state.players.every((p) => Boolean(this.state.goldenAnswers[p.id]));
     if (allDone) {
@@ -1367,12 +2685,14 @@ const App = {
       .filter((p) => Boolean(this.state.goldenAnswers[p.id]))
       .map((p) => {
         const sub = this.state.goldenAnswers[p.id];
-        const sec = Number((sub.elapsedMs / 1000).toFixed(1));
+        const sec = Number((sub.elapsedMs / 1000).toFixed(2));
         const isCorrect = normalizeSectionAnswer(sub.raw) === targetNorm;
         return {
           player: p,
+          name: p.name,
           raw: sub.raw,
           submittedAt: sub.submittedAt,
+          elapsedMs: sub.elapsedMs,
           speedRatio: sub.speedRatio,
           sec,
           isCorrect
@@ -1384,6 +2704,7 @@ const App = {
       .sort((a, b) => a.submittedAt - b.submittedAt);
 
     const deltas = [];
+    const floatItems = [];
     if (winners.length > 0) {
       SoundFX.correct();
       winners.forEach((w, i) => {
@@ -1393,40 +2714,41 @@ const App = {
         deltas.push({
           name: w.player.name,
           pts: +pts,
-          note: i === 0 ? `🏆 ไวสุด ${w.sec} วิ (x2)!` : `✨ ตอบถูก ${w.sec} วิ`
+          note: i === 0 ? `🏆 ไวสุด ${w.sec.toFixed(2)}s (x2)!` : `✨ ตอบถูก ${w.sec.toFixed(2)}s`
         });
+        floatItems.push({ playerId: w.player.id, pts: +pts });
       });
+      this.emitRoomFx({ fx: "FLOAT_DELTAS", items: floatItems });
     } else {
       SoundFX.failTrombone();
       this.recordMissedCard(card);
     }
 
-    const submissions = entries.map((e) => ({
-      name: e.player.name,
-      typed: `ม.${e.raw.replace(/^(มาตรา|ม\.)\s*/i, "")} (${e.sec}วิ)`,
-      isCorrect: e.isCorrect
-    }));
+    const photoFinish = this.buildPhotoFinishData(entries, 12000);
 
     this.enterVerdictPhase({
       type: winners.length > 0 ? "steal" : "bluff",
+      stampText: winners.length > 0 ? "คำตอบชอบด้วยกฎหมาย" : "ศาลสั่งเพิกถอน!",
+      stampClass: winners.length > 0 ? "stamp-valid" : "stamp-overturned",
       headline:
         winners.length > 0
-          ? `✨ ${winners[0].player.name} คว้าไพ่ทองใน ${winners[0].sec} วินาที!`
+          ? `✨ ${winners[0].player.name} คว้าไพ่ทองใน ${winners[0].sec.toFixed(2)} วินาที!`
           : `✨ ไพ่ทองศึกชิงมาตราไม่มีผู้ใดตอบถูก!`,
       subtext: `เฉลยไพ่ทอง: ${card.displaySection} — ${card.title}`,
       deltas,
-      submissions
+      photoFinish
     });
   },
 
   enterVerdictPhase(verdictObj) {
+    this.stopSkeetLoop();
     this.state.phase = "VERDICT";
     this.state.verdict = verdictObj;
     this.state.phaseDurationMs = 0;
     this.state.phaseEndsAt = 0;
 
     this.broadcastState();
-    this.renderArena();
+    this.renderArena(true);
 
     if (this.isHost && this.state.autoAdvance) {
       const t = setTimeout(() => {
@@ -1452,6 +2774,8 @@ const App = {
   },
 
   finishMatch() {
+    clearTimeout(this.skeetAfterimageTimeout);
+    this.stopSkeetLoop();
     this.clearBotTimers();
     if (this.timerInterval) clearInterval(this.timerInterval);
     this.state.phase = "SUMMARY";
@@ -1462,7 +2786,7 @@ const App = {
   },
 
   /* ========================================================================
-     SMART BOTS
+     SMART BOTS (พร้อมจำลองจังหวะรัวแป้นพิมพ์และโหมด FLASH RUSH)
      ======================================================================== */
   clearBotTimers() {
     this.botTimeouts.forEach((t) => clearTimeout(t));
@@ -1471,14 +2795,12 @@ const App = {
 
   generatePlausibleWrongAnswer(card) {
     const ans = card.answer;
-    // กรณี ม.1(4) -> สุ่มอนุมาตราอื่นใน ม.1
     if (/^1\(\d+\)$/.test(ans)) {
       const candidates = ["1(4)", "1(7)", "1(8)", "1(9)", "1(10)", "1(13)", "1(14)", "1(15)", "1(17)"].filter(
         (x) => x !== ans
       );
       return candidates[Math.floor(Math.random() * candidates.length)];
     }
-    // กรณีมาตราทับ เช่น 135/2, 269/4, 366/1 -> แกล้งตอบทับข้างเคียงหรือลืมทับ
     const slashMatch = ans.match(/^(\d+)\/(\d+)$/);
     if (slashMatch) {
       const base = slashMatch[1];
@@ -1486,7 +2808,6 @@ const App = {
       const nextSub = sub > 1 && Math.random() < 0.5 ? sub - 1 : sub + 1;
       return `${base}/${nextSub}`;
     }
-    // กรณีมี ทวิ / ตรี เช่น 277ทวิ, 340ตรี -> แกล้งตกคำว่า ทวิ/ตรี หรือสลับกัน!
     const suffixMatch = ans.match(/^(\d+)(ทวิ|ตรี|จัตวา)$/);
     if (suffixMatch) {
       const base = suffixMatch[1];
@@ -1502,12 +2823,23 @@ const App = {
     return "59";
   },
 
+  scheduleBotTypingPulses(botId, totalDelayMs) {
+    const pulses = [0.35, 0.55, 0.75, 0.88];
+    pulses.forEach((ratio) => {
+      const t = setTimeout(() => {
+        this.applyLocalTypingPulse(botId);
+        this.broadcastFromHost({ type: "TYPING_PULSE", playerId: botId });
+      }, totalDelayMs * ratio);
+      this.botTimeouts.push(t);
+    });
+  },
+
   scheduleBotTurnIfNeeded() {
     const turnPlayer = this.getCurrentTurnPlayer();
     if (!turnPlayer || !turnPlayer.isBot) return;
     const card = this.getCurrentCard();
-    const delay = 2200 + Math.random() * 3800;
-    const willBeRight = Math.random() < 0.58;
+    const delay = 2200 + Math.random() * 3600;
+    const willBeRight = Math.random() < 0.56;
     const t = setTimeout(() => {
       const ans = willBeRight ? card.answer : this.generatePlausibleWrongAnswer(card);
       this.hostHandleTurnSubmit(turnPlayer.id, ans);
@@ -1523,27 +2855,70 @@ const App = {
 
     this.state.players.forEach((bot) => {
       if (!bot.isBot || bot.id === turnPlayer.id) return;
-      const chance = isTurnRight ? 0.16 : 0.65;
+      // เว้นโอกาส ~30% ที่บอทไม่กล้าค้านเพื่อให้ผู้เล่นได้สัมผัสโหมด Sua Sponte Flash Rush ด้วย!
+      const chance = isTurnRight ? 0.17 : 0.55;
       if (Math.random() < chance) {
-        const delay = 900 + Math.random() * 3100;
+        const delay = 850 + Math.random() * 3200;
         const t = setTimeout(() => this.hostHandleObjection(bot.id), delay);
         this.botTimeouts.push(t);
       }
     });
   },
 
-  scheduleBotsForShowdown() {
-    const card = this.getCurrentCard();
+  scheduleBotsForSkeetShoot() {
+    const targets = this.state.skeetTargets || [];
+    const correctTarget = targets.find((t) => t.isCorrect);
+    const decoyTargets = targets.filter((t) => !t.isCorrect);
+    if (!correctTarget) return;
+
     this.state.objectors.forEach((obj) => {
       const bot = this.state.players.find((p) => p.id === obj.playerId);
       if (!bot || !bot.isBot) return;
-      const delay = 1400 + Math.random() * 2900;
-      const accurate = Math.random() < 0.76;
-      const t = setTimeout(() => {
-        const ans = accurate ? card.answer : this.generatePlausibleWrongAnswer(card);
-        this.hostHandleShowdownSubmit(bot.id, ans);
-      }, delay);
-      this.botTimeouts.push(t);
+
+      const hitDecoyFirst = Math.random() < 0.24 && decoyTargets.length > 0;
+      if (hitDecoyFirst) {
+        const firstReaction = Math.round(780 + Math.random() * 900);
+        const decoy = decoyTargets[Math.floor(Math.random() * decoyTargets.length)];
+        const t1 = setTimeout(() => {
+          this.hostHandleShootSkeet(bot.id, decoy.id, firstReaction);
+        }, 400 + firstReaction);
+        this.botTimeouts.push(t1);
+
+        // หลังปืนหายขัดลำกล้อง 1.5s บอทพยายามเล็งยิงนัดแก้ตัวถ้าเป้ายังไม่ตกพื้น
+        if (Math.random() < 0.72) {
+          const secondReaction = firstReaction + 1580 + Math.round(Math.random() * 650);
+          if (secondReaction < 4350) {
+            const t2 = setTimeout(() => {
+              this.hostHandleShootSkeet(bot.id, correctTarget.id, secondReaction);
+            }, 400 + secondReaction);
+            this.botTimeouts.push(t2);
+          }
+        }
+      } else if (Math.random() < 0.82) {
+        const reaction = Math.round(880 + Math.random() * 2150);
+        const t = setTimeout(() => {
+          this.hostHandleShootSkeet(bot.id, correctTarget.id, reaction);
+        }, 400 + reaction);
+        this.botTimeouts.push(t);
+      }
+    });
+  },
+
+  scheduleBotsForFlashRush() {
+    const card = this.getCurrentCard();
+    const turnPlayer = this.getCurrentTurnPlayer();
+    this.state.players.forEach((bot) => {
+      if (!bot.isBot || bot.id === turnPlayer.id) return;
+      if (Math.random() < 0.75) {
+        const delay = 1200 + Math.random() * 2300;
+        this.scheduleBotTypingPulses(bot.id, delay);
+        const accurate = Math.random() < 0.64;
+        const t = setTimeout(() => {
+          const ans = accurate ? card.answer : this.generatePlausibleWrongAnswer(card);
+          this.hostHandleFlashSubmit(bot.id, ans);
+        }, delay);
+        this.botTimeouts.push(t);
+      }
     });
   },
 
@@ -1551,7 +2926,8 @@ const App = {
     const card = this.getCurrentCard();
     this.state.players.forEach((bot) => {
       if (!bot.isBot) return;
-      const delay = 2800 + Math.random() * 5500;
+      const delay = 2500 + Math.random() * 5200;
+      this.scheduleBotTypingPulses(bot.id, delay);
       const accurate = Math.random() < 0.68;
       const t = setTimeout(() => {
         const ans = accurate ? card.answer : this.generatePlausibleWrongAnswer(card);
@@ -1562,7 +2938,7 @@ const App = {
   },
 
   /* ========================================================================
-     UI RENDERING (PLAYING CARD + LIVE SPEED METER + NO-SCROLL CONSOLE)
+     UI RENDERING (SLOT-MACHINE SCORE ROLL-UP, 3D CARD SLAM & PERK ICONS)
      ======================================================================== */
   switchView(viewId) {
     document.querySelectorAll(".view-section").forEach((el) => {
@@ -1573,26 +2949,18 @@ const App = {
   },
 
   backToLobby(keepNames = true) {
+    clearTimeout(this.skeetAfterimageTimeout);
+    this.stopSkeetLoop();
     this.clearBotTimers();
     if (this.timerInterval) clearInterval(this.timerInterval);
     this.state.phase = "LOBBY";
-    document.getElementById("tensionVignette").classList.remove("active");
+    document.getElementById("tensionVignette").classList.remove("active", "final-3s");
+    document.getElementById("comboCounterOverlay").innerHTML = "";
     if (keepNames) this.renderRosterChips();
     this.switchView("viewLobby");
   },
 
-  triggerSlashAcrossRoom(title, subtitle) {
-    this.showSlashBanner(title, subtitle);
-    if (this.isHost) {
-      this.broadcastFromHost({ type: "FX_SLASH", title, subtitle });
-    }
-  },
-
   showSlashBanner(title, subtitle) {
-    document.body.classList.remove("screen-shake");
-    void document.body.offsetWidth;
-    document.body.classList.add("screen-shake");
-
     const overlay = document.getElementById("dramaticOverlay");
     overlay.innerHTML = `
       <div class="slash-banner">
@@ -1601,7 +2969,43 @@ const App = {
       </div>
     `;
     overlay.classList.add("show");
-    setTimeout(() => overlay.classList.remove("show"), 850);
+    setTimeout(() => overlay.classList.remove("show"), 860);
+  },
+
+  animateSlotScores() {
+    this.state.players.forEach((p) => {
+      const prev = this.displayedScores[p.id] ?? p.score;
+      const target = p.score;
+      const el = document.getElementById(`seatScore_${p.id}`);
+      if (!el) {
+        this.displayedScores[p.id] = target;
+        return;
+      }
+      if (prev === target) {
+        el.innerHTML = `${target} <small style="font-size:0.68rem; font-weight:500;">แต้ม</small>`;
+        return;
+      }
+
+      el.classList.add("rolling");
+      const startTime = performance.now();
+      const dur = 640;
+      const tickRoll = (now) => {
+        const t = Math.min(1, (now - startTime) / dur);
+        const eased = 1 - Math.pow(1 - t, 3);
+        const cur = Math.round(prev + (target - prev) * eased);
+        const liveEl = document.getElementById(`seatScore_${p.id}`);
+        if (liveEl) {
+          liveEl.innerHTML = `${cur} <small style="font-size:0.68rem; font-weight:500;">แต้ม</small>`;
+          if (t < 1) {
+            requestAnimationFrame(tickRoll);
+          } else {
+            liveEl.classList.remove("rolling");
+          }
+        }
+      };
+      this.displayedScores[p.id] = target;
+      requestAnimationFrame(tickRoll);
+    });
   },
 
   updateTimerAndLiveScoreUI(remMs, totalMs) {
@@ -1615,38 +3019,42 @@ const App = {
     const ratio = Math.max(0, Math.min(1, remMs / totalMs));
     const fill = document.getElementById("timerFillBar");
     fill.style.width = ratio * 100 + "%";
-    fill.classList.toggle("urgent", this.state.phase === "OBJECTION" || remMs <= 4000);
+    fill.classList.toggle("urgent", this.state.phase === "OBJECTION" || remMs <= 3000);
     document.getElementById("timerRemainingText").textContent = (remMs / 1000).toFixed(1) + "s";
 
-    // โชว์คะแนนความเร็วสดๆ ลดหลั่นตามเสี้ยววินาที!
+    let mult = 1;
+    if (this.state.activeDoubleStakes) mult *= 2;
+    if (this.state.activeCluePenalty) mult *= 0.75;
+
     if (this.state.phase === "TURN") {
-      const livePts = ScoreCalc.turnPoints(ratio);
+      const livePts = ScoreCalc.turnPoints(ratio, mult);
       badge.style.display = "inline-block";
       badge.textContent = `⚡ ความเร็วตอนนี้ +${livePts} แต้ม`;
     } else if (this.state.phase === "OBJECTION") {
       const pressBonus = ScoreCalc.objectionPressBonus(ratio, true);
       badge.style.display = "inline-block";
-      badge.textContent = `🔨 โบนัสกดคัดค้านไว +${pressBonus}`;
-    } else if (this.state.phase === "SHOWDOWN") {
-      const maxSteal = ScoreCalc.showdownPoints(1, ratio, true, false);
+      badge.textContent = `🔨 โบนัสกดไว +${pressBonus}`;
+    } else if (this.state.phase === "SKEET_SHOOT") {
+      const maxSteal = ScoreCalc.showdownPoints(1, ratio, true, false, false);
       badge.style.display = "inline-block";
-      badge.textContent = `⚔️ ฉกไวสุดตอนนี้ถึง +${maxSteal} แต้ม`;
+      badge.textContent = `🎯 First Blood ถึง +${maxSteal} แต้ม`;
+    } else if (this.state.phase === "FLASH_RUSH") {
+      badge.style.display = "inline-block";
+      badge.textContent = `⚖️ ชิงแต้มศาลเพิกถอน +80 (ผิดไม่ลบ!)`;
     } else if (this.state.phase === "GOLDEN_RUSH") {
       const goldPts = ScoreCalc.goldenPoints(ratio, true);
       badge.style.display = "inline-block";
-      badge.textContent = `✨ ไพ่ทองตอนนี้ +${goldPts} แต้ม`;
+      badge.textContent = `✨ ไพ่ทอง +${goldPts} แต้ม`;
     } else {
       badge.style.display = "none";
     }
   },
 
-  renderArena() {
+  renderArena(triggerVerdictSlam = false) {
     const s = this.state;
     const card = this.getCurrentCard();
     const turnPlayer = this.getCurrentTurnPlayer();
     const me = s.players.find((p) => p.id === this.myPlayerId);
-
-    document.getElementById("tensionVignette").classList.toggle("active", s.phase === "OBJECTION");
 
     document.getElementById("arenaDeckBadge").textContent = s.deckBadge;
     document.getElementById("arenaDeckTitle").textContent = s.deckTitle;
@@ -1656,7 +3064,7 @@ const App = {
     document.getElementById("cardProgressBar").style.width =
       ((curNum / Math.max(1, s.cards.length)) * 100).toFixed(1) + "%";
 
-    // Render Vertical Player Queue in Sidebar
+    // Render Vertical Player Queue + Iron Lock Stamps + 3 Tactical Perk Icons on Own Row
     const bench = document.getElementById("playersBench");
     bench.innerHTML = s.players
       .map((p, idx) => {
@@ -1664,36 +3072,87 @@ const App = {
         const isOnFire = p.streak >= 3;
         const objInfo = s.objectors.find((o) => o.playerId === p.id);
         const isMe = p.id === this.myPlayerId;
+        const shownScore = this.displayedScores[p.id] ?? p.score;
+
+        const lockSub =
+          s.phase === "SKEET_SHOOT"
+            ? s.skeetHits && s.skeetHits[p.id]
+            : s.phase === "FLASH_RUSH"
+            ? s.flashAnswers[p.id]
+            : s.phase === "GOLDEN_RUSH"
+            ? s.goldenAnswers[p.id]
+            : null;
+
+        let perksHtml = "";
+        if (isMe && p.perks) {
+          const canActInTurn = s.phase === "TURN" && isCurrentTurn;
+          const within4s = canActInTurn && Date.now() - s.phaseStartedAt <= 4000;
+          perksHtml = `
+            <div class="tactical-perks-row" title="การ์ดอำนาจศาลประจำตัว (ใช้ได้คนละ 1 ครั้งต่อแมตช์)">
+              <button
+                id="perkBtnPassCase"
+                type="button"
+                class="perk-btn ${p.perks.passCase ? "" : "used"}"
+                ${p.perks.passCase && within4s ? "" : "disabled"}
+                onclick="App.useMyPerk('passCase')"
+                title="โยนสำนวน: กดใน 4 วิแรกของคิวตัวเอง เพื่อโยนไพ่ให้คนที่คะแนนอันดับ 1 ตอบแทน!"
+              >📜 โยน</button>
+              <button
+                type="button"
+                class="perk-btn ${p.perks.doubleStakes ? "" : "used"}"
+                ${p.perks.doubleStakes && canActInTurn ? "" : "disabled"}
+                onclick="App.useMyPerk('doubleStakes')"
+                title="เดิมพันสองเท่า: ตอบถูกในคิวนี้คะแนนความเร็ว x2!"
+              >⚡ x2</button>
+              <button
+                type="button"
+                class="perk-btn ${p.perks.rangeClue ? "" : "used"}"
+                ${p.perks.rangeClue && canActInTurn ? "" : "disabled"}
+                onclick="App.useMyPerk('rangeClue')"
+                title="ส่องหมวดตัวบท: ดูคำใบ้ช่วงเลขมาตรา (คะแนนรอบนี้ลด 25%)"
+              >🔍 ใบ้</button>
+            </div>
+          `;
+        }
 
         return `
-        <div class="seat-card ${isCurrentTurn ? "active-turn" : ""} ${isOnFire ? "on-fire" : ""}">
+        <div class="seat-card ${isCurrentTurn ? "active-turn" : ""} ${isOnFire ? "on-fire" : ""}" data-seat-id="${p.id}">
           <div class="seat-top">
             <span class="seat-order-badge">คิว ${idx + 1}${isMe ? " • คุณ" : ""}</span>
-            <span class="seat-score">${p.score} <small style="font-size:0.68rem; font-weight:500;">แต้ม</small></span>
+            <span id="seatScore_${p.id}" class="seat-score">${shownScore} <small style="font-size:0.68rem; font-weight:500;">แต้ม</small></span>
           </div>
           <div class="seat-name-row">
             <span>${isOnFire ? "🔥" : isCurrentTurn ? "🎙️" : "⚖️"}</span>
             <span>${this.escapeHtml(p.name)}</span>
           </div>
           ${
-            isCurrentTurn || isOnFire || objInfo
+            isCurrentTurn || isOnFire || objInfo || lockSub
               ? `<div class="seat-badges">
                   ${isCurrentTurn ? `<span class="turn-pill">กำลังจั่วไพ่ตอบ</span>` : ""}
                   ${isOnFire ? `<span class="bounty-pill">🔥 ค่าหัว +80 (${p.streak} ติด)</span>` : ""}
-                  ${objInfo ? `<span class="objected-pill">🔨 คัดค้าน (${(objInfo.objElapsedMs / 1000).toFixed(1)}วิ)</span>` : ""}
+                  ${objInfo && !lockSub ? `<span class="objected-pill">🔨 คัดค้าน (${(objInfo.objElapsedMs / 1000).toFixed(2)}s)</span>` : ""}
+                  ${lockSub ? `<span class="iron-lock-stamp">ล็อกคำตอบ #${lockSub.lockOrder} ⚡</span>` : ""}
                  </div>`
               : ""
           }
+          ${perksHtml}
         </div>
       `;
       })
       .join("");
 
-    // Render Playing Card (ทรงไพ่แนวตั้ง พร้อมมุมไพ่บนซ้าย-ล่างขวากลับหัว)
+    // Slot Machine Score Roll-up
+    this.animateSlotScores();
+
+    // 2.3 Render 3D Playing Card + Verdict Slam + Shockwave Ring + Rubber Stamp
     const cardInner = document.getElementById("card3dInner");
     const cardFront = document.getElementById("cardFaceFront");
+    const shockwave = document.getElementById("cardShockwaveRing");
+    const stamp = document.getElementById("verdictRubberStamp");
+
     if (s.phase === "SHUFFLE") {
-      cardInner.classList.remove("flipped");
+      cardInner.classList.remove("flipped", "verdict-slam");
+      stamp.className = "verdict-rubber-stamp";
     } else {
       cardInner.classList.add("flipped");
       cardFront.classList.toggle("golden-card", s.isGoldenCard);
@@ -1720,18 +3179,38 @@ const App = {
 
       document.getElementById("cardBottomCaption").textContent =
         s.phase === "VERDICT" ? `เฉลย: ${card.displaySection}` : "ทายเลขมาตรากฎหมาย";
+
+      if (s.phase === "VERDICT" && s.verdict) {
+        stamp.textContent = `[ ${s.verdict.stampText || "คำตอบชอบด้วยกฎหมาย"} ]`;
+        stamp.className = `verdict-rubber-stamp ${s.verdict.stampClass || "stamp-valid"} stamped`;
+
+        if (triggerVerdictSlam) {
+          SoundFX.rubberStamp();
+          cardInner.classList.remove("verdict-slam");
+          shockwave.classList.remove("boom");
+          void cardInner.offsetWidth;
+          cardInner.classList.add("verdict-slam");
+          shockwave.classList.add("boom");
+        }
+      } else {
+        cardInner.classList.remove("verdict-slam");
+        shockwave.classList.remove("boom");
+        stamp.className = "verdict-rubber-stamp";
+      }
     }
 
     const phaseLabel = document.getElementById("phaseLabelText");
     if (s.phase === "TURN") phaseLabel.textContent = `🎙️ คิวของ "${turnPlayer.name}"`;
-    else if (s.phase === "OBJECTION") phaseLabel.textContent = `🚨 เปิดให้กด "คัดค้าน!!"`;
-    else if (s.phase === "SHOWDOWN") phaseLabel.textContent = `⚔️ ดวลพิมพ์เลขแก้แข่งความไว!`;
+    else if (s.phase === "OBJECTION") phaseLabel.textContent = `🚨 เปิดให้กด "คัดค้าน!!" (5.0s)`;
+    else if (s.phase === "SKEET_SHOOT") phaseLabel.textContent = `🎯 ดวลยิงเป้าบิน 5 มาตรา! (4.5s)`;
+    else if (s.phase === "FLASH_RUSH") phaseLabel.textContent = `⚖️ ศาลสั่งเพิกถอนเอง! FLASH RUSH (4.0s)`;
     else if (s.phase === "GOLDEN_RUSH") phaseLabel.textContent = `✨ ไพ่ทอง! ชิงพิมพ์แข่งกันทุกคน!`;
 
     if (s.phase === "VERDICT" || s.phase === "SHUFFLE") {
       document.getElementById("timerStrip").style.display = "none";
     }
 
+    this.syncSkeetOverlayDOM();
     this.renderActionBox(card, turnPlayer);
   },
 
@@ -1751,12 +3230,20 @@ const App = {
     if (s.phase === "TURN") {
       const isMyTurn = turnPlayer.id === this.myPlayerId;
       if (isMyTurn) {
+        const clueBanner = s.activeCluePenalty
+          ? `<div style="font-size:0.82rem; color:#fde047; background:rgba(212,175,55,0.16); border:1px solid rgba(250,204,21,0.45); border-radius:8px; padding:4px 10px; margin:4px auto 0; display:inline-block;">${this.escapeHtml(this.computeRangeClueText(card))}</div>`
+          : "";
+        const doubleBanner = s.activeDoubleStakes
+          ? `<span style="color:#fde047; font-weight:800; margin-left:6px;">⚡ เดิมพันแต้ม x2 ทำงาน!</span>`
+          : "";
+
         box.innerHTML = `
           <div style="font-size:1.05rem; color:var(--gold-300); font-weight:700;">
-            🎙️ ตาของคุณ! พิมพ์เลขมาตราของไพ่ <u style="color:#fff">"${this.escapeHtml(card.title)}"</u>
+            🎙️ ตาของคุณ! พิมพ์เลขมาตราของไพ่ <u style="color:#fff">"${this.escapeHtml(card.title)}"</u>${doubleBanner}
           </div>
-          <div style="font-size:0.8rem; color:var(--text-muted); margin-top:2px;">
-            ยิ่งกดส่งเร็ว คะแนนยิ่งสูงตามสัดส่วนวินาที (60 – 150 แต้ม)
+          ${clueBanner}
+          <div style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">
+            ยิ่งกดส่งเร็ว คะแนนยิ่งสูงตามเสี้ยววินาที • กดการ์ดสิทธิ์ <b>📜 โยน</b> ใต้ชื่อคุณได้ใน 4 วิแรก!
           </div>
           <form onsubmit="event.preventDefault(); App.submitMyTurnAnswer();">
             <div class="answer-input-row">
@@ -1765,6 +3252,7 @@ const App = {
                 class="section-number-input"
                 type="text"
                 autocomplete="off"
+                oninput="App.notifyMyTyping()"
                 placeholder="เช่น 59 หรือ 1(4)"
               />
               <button class="btn btn-gold" type="submit" style="padding:12px 22px; font-size:1.05rem;">
@@ -1777,6 +3265,7 @@ const App = {
               <button type="button" class="token-btn" onclick="App.insertQuickToken('turnAnswerInput','/')">/</button>
               <button type="button" class="token-btn" onclick="App.insertQuickToken('turnAnswerInput','ทวิ')">ทวิ</button>
               <button type="button" class="token-btn" onclick="App.insertQuickToken('turnAnswerInput','ตรี')">ตรี</button>
+              <button type="button" class="token-btn" onclick="App.insertQuickToken('turnAnswerInput','จัตวา')">จัตวา</button>
             </div>
           </form>
         `;
@@ -1784,11 +3273,11 @@ const App = {
       } else {
         box.innerHTML = `
           <div style="padding:12px;">
-            <div style="font-size:1.2rem; font-weight:700; color:var(--gold-300); margin-bottom:6px;">
-              ⏳ รอคำให้การจาก "${this.escapeHtml(turnPlayer.name)}"...
+            <div style="font-size:1.18rem; font-weight:700; color:var(--gold-300); margin-bottom:6px;">
+              ⏳ รอคำให้การจาก "${this.escapeHtml(turnPlayer.name)}"...${s.activeDoubleStakes ? " <span style='color:#fde047'>(⚡ เดิมพัน x2!)</span>" : ""}
             </div>
-            <div style="color:var(--text-muted); font-size:0.92rem;">
-              นึกเลขมาตราของไพ่ใบนี้รอไว้เลย! ทันทีที่คำตอบเปิดขึ้นจอ ยิ่งกดปุ่ม <b style="color:#fca5a5;">คัดค้าน!!</b> ไว ยิ่งได้โบนัสความเร็วเพิ่ม!
+            <div style="color:var(--text-muted); font-size:0.9rem;">
+              เตรียมนิ้วรอที่ปุ่ม <code>Spacebar</code>! ทันทีที่คำตอบโชว์ขึ้นมา คุณมีเวลา <b>5.0 วินาที</b> กดปุ่ม <b style="color:#fca5a5;">คัดค้าน!!</b>
             </div>
           </div>
         `;
@@ -1799,21 +3288,21 @@ const App = {
     if (s.phase === "OBJECTION") {
       const isTurnOwner = turnPlayer.id === this.myPlayerId;
       const alreadyObjected = s.objectors.some((o) => o.playerId === this.myPlayerId);
-      const turnSec = (s.turnElapsedMs / 1000).toFixed(1);
+      const turnSec = (s.turnElapsedMs / 1000).toFixed(2);
 
       const objectorChips =
         s.objectors.length > 0
           ? s.objectors
               .map(
                 (o) =>
-                  `<span class="objected-pill" style="font-size:0.84rem; padding:4px 10px;">🔨 ${this.escapeHtml(o.name)} (${(o.objElapsedMs / 1000).toFixed(1)}วิ)</span>`
+                  `<span class="objected-pill" style="font-size:0.84rem; padding:4px 10px;">🔨 ${this.escapeHtml(o.name)} (${(o.objElapsedMs / 1000).toFixed(2)}s)</span>`
               )
               .join(" ")
           : `<span style="color:var(--text-muted); font-size:0.84rem;">ยังไม่มีผู้ใดกดคัดค้าน...</span>`;
 
       box.innerHTML = `
-        <div style="font-size:0.88rem; color:var(--text-muted);">
-          คำให้การของ <b style="color:#fff">${this.escapeHtml(turnPlayer.name)}</b> (ใช้เวลา ${turnSec} วิ • ยังไม่เฉลย!):
+        <div style="font-size:0.86rem; color:var(--text-muted);">
+          คำให้การของ <b style="color:#fff">${this.escapeHtml(turnPlayer.name)}</b> (ส่งใน ${turnSec}s • ยังไม่เฉลย!):
         </div>
         <div class="testimony-display">
           <span>🂡</span>
@@ -1823,11 +3312,11 @@ const App = {
         <div style="margin-bottom:12px;">
           ${
             isTurnOwner
-              ? `<div style="color:var(--gold-300); font-weight:600;">🤫 ถ้าไม่มีใครจับได้และคำตอบถูก คุณจะได้รับ +${s.turnEarnedIfRight} แต้ม!</div>`
+              ? `<div style="color:var(--gold-300); font-weight:600;">🤫 หากคำตอบถูก คุณจะได้รับ +${s.turnEarnedIfRight} แต้ม (และถ้ามีคนค้านเก้อ เขาโดนหักแต้ม!)</div>`
               : alreadyObjected
-              ? `<div style="color:#fca5a5; font-size:1.1rem; font-weight:800;">🔨 บันทึกความไวคัดค้านของคุณแล้ว! เตรียมพิมพ์เลขที่ถูกทันที!</div>`
+              ? `<div style="color:#fca5a5; font-size:1.08rem; font-weight:800;">🎯 คุณเข้าร่วมคัดค้านแล้ว! เตรียมเล็งเมาส์ยิงเป้าบินมาตราที่ถูกต้องทันที!</div>`
               : `<button class="btn btn-crimson" type="button" onclick="App.triggerObjectionAction()">
-                   🔨 คัดค้าน!! (Spacebar)
+                   🔨 ขอคัดค้าน!! (Spacebar)
                  </button>`
           }
         </div>
@@ -1839,54 +3328,53 @@ const App = {
       return;
     }
 
-    if (s.phase === "SHOWDOWN") {
-      const amIObjector = s.objectors.some((o) => o.playerId === this.myPlayerId);
-      const mySub = s.showdownAnswers[this.myPlayerId];
+    if (s.phase === "SKEET_SHOOT") {
+      box.innerHTML = `
+        <div style="color:#fde047; font-weight:900; font-size:1.08rem;">
+          🎯 คำคัดค้านฟังขึ้น! กำลังดวลยิงเป้าบิน 5 มาตรากลางอากาศ!
+        </div>
+        <div style="font-size:0.8rem; color:var(--text-muted); margin-top:4px;">
+          First Blood รับสูงสุด +200 แต้ม • ยิงเงาทอง 0.6 วิทันรับแต้มรอง • ยิงผิดโดนเป้าหลอก -30 & ปืนขัดลำกล้อง 1.5 วิ!
+        </div>
+      `;
+      return;
+    }
 
-      const statusBadges = s.objectors
-        .map((o) => {
-          const sub = s.showdownAnswers[o.playerId];
-          return `<span class="player-chip" style="border-color:${sub ? "#34d399" : "#f87171"}">
-            ${sub ? `🔒 ${(sub.elapsedMs / 1000).toFixed(1)}วิ` : "⌨️ กำลังพิมพ์..."} • <b>${this.escapeHtml(o.name)}</b>
-          </span>`;
-        })
-        .join(" ");
+    // 1.2 โหมดใหม่: ศาลสั่งเพิกถอนเอง (Sua Sponte Flash Rush 4.0s)
+    if (s.phase === "FLASH_RUSH") {
+      const amTurnLoser = turnPlayer.id === this.myPlayerId;
+      const mySub = s.flashAnswers[this.myPlayerId];
 
       box.innerHTML = `
-        <div style="color:#fca5a5; font-weight:800; font-size:1.1rem; margin-bottom:2px;">
-          ⚔️ คำตอบเดิม (${this.escapeHtml(formatUserTypedSection(s.submittedAnswer))}) ผิดจริง! ดวลความไวพิมพ์เลขแก้!
+        <div style="color:#fde047; font-weight:900; font-size:1.12rem; margin-bottom:2px;">
+          ⚖️ ศาลตรวจพบข้อผิดพลาดเอง! (Sua Sponte FLASH RUSH 4.0s)
         </div>
-        <div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:8px;">
-          ยิ่งพิมพ์ถูกเร็ว คะแนนยิ่งสูงตามเสี้ยววินาที (ไวสุดถึง +200 | ตามหลัง +55..120 | แก้ผิด -40)
+        <div style="font-size:0.8rem; color:#93c5fd; margin-bottom:6px;">
+          ไม่มีใครคัดค้านคำตอบที่ผิด (${this.escapeHtml(formatUserTypedSection(s.submittedAnswer))}) • ทุกคนแย่งชิงแต้มตกหล่น <b>+80 แต้ม</b> (พิมพ์ผิดไม่ติดลบ ซัดเต็มที่!)
         </div>
 
         ${
-          amIObjector && !mySub
+          amTurnLoser
+            ? `<div style="padding:10px; color:#fca5a5; font-weight:700;">🙈 คำตอบเดิมของคุณไม่ถูกต้อง รอลุ้นว่าเพื่อนคนไหนจะคว้าแต้มตกหล่น +80 ไป!</div>`
+            : !mySub
             ? `
-            <form onsubmit="event.preventDefault(); App.submitMyShowdownAnswer();">
+            <form onsubmit="event.preventDefault(); App.submitMyFlashAnswer();">
               <div class="answer-input-row">
-                <input id="showdownInput" class="section-number-input" type="text" autocomplete="off" placeholder="พิมพ์เลขที่ถูก!" />
-                <button class="btn btn-gold" type="submit" style="padding:12px 20px;">ส่งด่วน ↵</button>
+                <input id="flashInput" class="section-number-input" type="text" autocomplete="off" oninput="App.notifyMyTyping()" placeholder="ซัดเลขมาตราเลย! (ผิดไม่ลบ)" />
+                <button class="btn btn-gold" type="submit" style="padding:12px 20px;">ชิง +80 ↵</button>
               </div>
               <div class="quick-tokens">
-                <button type="button" class="token-btn" onclick="App.insertQuickToken('showdownInput','1()')">ลัด: 1( )</button>
-                <button type="button" class="token-btn" onclick="App.insertQuickToken('showdownInput','()')">( )</button>
-                <button type="button" class="token-btn" onclick="App.insertQuickToken('showdownInput','/')">/</button>
-                <button type="button" class="token-btn" onclick="App.insertQuickToken('showdownInput','ทวิ')">ทวิ</button>
+                <button type="button" class="token-btn" onclick="App.insertQuickToken('flashInput','1()')">ลัด: 1( )</button>
+                <button type="button" class="token-btn" onclick="App.insertQuickToken('flashInput','/')">/</button>
+                <button type="button" class="token-btn" onclick="App.insertQuickToken('flashInput','ทวิ')">ทวิ</button>
               </div>
             </form>
           `
-            : amIObjector && mySub
-            ? `<div style="padding:10px; color:#6ee7b7; font-weight:700;">🔒 ส่งคำคัดค้านใน ${(mySub.elapsedMs / 1000).toFixed(1)} วินาทีแล้ว! รอคนอื่นส่งครบ...</div>`
-            : `<div style="padding:10px; color:var(--gold-300);">👀 กำลังชมศึกดวลความไวพิมพ์เลขมาตราระหว่างผู้คัดค้าน...</div>`
+            : `<div style="padding:8px; color:#6ee7b7; font-weight:800;">⚡ ล็อกคำตอบ #${mySub.lockOrder} ใน ${(mySub.elapsedMs / 1000).toFixed(2)}s แล้ว!</div>`
         }
-
-        <div style="display:flex; flex-wrap:wrap; gap:6px; justify-content:center; margin-top:10px;">
-          ${statusBadges}
-        </div>
       `;
-      if (amIObjector && !mySub) {
-        setTimeout(() => document.getElementById("showdownInput")?.focus(), 25);
+      if (!amTurnLoser && !mySub) {
+        setTimeout(() => document.getElementById("flashInput")?.focus(), 25);
       }
       return;
     }
@@ -1902,16 +3390,17 @@ const App = {
             ? `
             <form onsubmit="event.preventDefault(); App.submitMyGoldenAnswer();">
               <div class="answer-input-row">
-                <input id="goldenInput" class="section-number-input" type="text" autocomplete="off" placeholder="พิมพ์เลขมาตรา!" />
+                <input id="goldenInput" class="section-number-input" type="text" autocomplete="off" oninput="App.notifyMyTyping()" placeholder="พิมพ์เลขมาตรา!" />
                 <button class="btn btn-gold" type="submit" style="padding:12px 20px;">ชิงตอบ ↵</button>
               </div>
               <div class="quick-tokens">
                 <button type="button" class="token-btn" onclick="App.insertQuickToken('goldenInput','1()')">ลัด: 1( )</button>
-                <button type="button" class="token-btn" onclick="App.insertQuickToken('goldenInput','()')">( )</button>
+                <button type="button" class="token-btn" onclick="App.insertQuickToken('goldenInput','/')">/</button>
+                <button type="button" class="token-btn" onclick="App.insertQuickToken('goldenInput','ทวิ')">ทวิ</button>
               </div>
             </form>
           `
-            : `<div style="padding:10px; color:#fef08a; font-weight:700;">🔒 ส่งคำตอบใน ${(mySub.elapsedMs / 1000).toFixed(1)} วินาทีแล้ว! รอสรุปความไว...</div>`
+            : `<div style="padding:10px; color:#fef08a; font-weight:700;">⚡ ล็อกคำตอบ #${mySub.lockOrder} ใน ${(mySub.elapsedMs / 1000).toFixed(2)}s แล้ว! รอสรุป Photo-Finish...</div>`
         }
       `;
       if (!mySub) setTimeout(() => document.getElementById("goldenInput")?.focus(), 25);
@@ -1932,29 +3421,36 @@ const App = {
             </div>`
           : "";
 
-      const subsHtml =
-        v.submissions && v.submissions.length > 0
-          ? `<div style="font-size:0.8rem; color:var(--text-muted); margin-bottom:6px; flex-shrink:0;">
-              ความไวที่พิมพ์เข้ามา:
-              ${v.submissions
-                .map(
-                  (sub) =>
-                    `<span style="margin:0 5px; color:${sub.isCorrect ? "#6ee7b7" : "#fca5a5"};"><b>${this.escapeHtml(sub.name)}</b>: ${this.escapeHtml(sub.typed)} ${sub.isCorrect ? "✅" : "❌"}</span>`
-                )
-                .join(" | ")}
-            </div>`
-          : "";
+      let pfHtml = "";
+      if (v.photoFinish && v.photoFinish.rows && v.photoFinish.rows.length > 0) {
+        pfHtml = `
+          <div class="photo-finish-box">
+            <div class="pf-headline">${this.escapeHtml(v.photoFinish.diffBanner)}</div>
+            ${v.photoFinish.rows
+              .map(
+                (r) => `
+              <div class="pf-row">
+                <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${r.icon} <b>${this.escapeHtml(r.name)}</b> <small style="color:var(--text-muted)">(${this.escapeHtml(r.typed)})</small></span>
+                <div class="pf-track"><div class="pf-fill ${r.barClass}" style="width:${r.pct}%"></div></div>
+                <span style="text-align:right;font-variant-numeric:tabular-nums;font-weight:700;color:#e2e8f0;">${this.escapeHtml(r.secText)}</span>
+              </div>
+            `
+              )
+              .join("")}
+          </div>
+        `;
+      }
 
       const isLastCard = s.cardIndex + 1 >= s.cards.length;
 
       box.innerHTML = `
         <div class="verdict-banner ${v.type}">
-          <div style="font-size:1.14rem;">${this.escapeHtml(v.headline)}</div>
-          <div style="font-size:0.82rem; font-weight:500; opacity:0.92; margin-top:2px;">${this.escapeHtml(v.subtext)}</div>
+          <div style="font-size:1.08rem;">${this.escapeHtml(v.headline)}</div>
+          <div style="font-size:0.79rem; font-weight:500; opacity:0.92; margin-top:2px;">${this.escapeHtml(v.subtext)}</div>
         </div>
 
         ${deltasHtml}
-        ${subsHtml}
+        ${pfHtml}
 
         <div class="full-law-scroll">
           <div class="full-law-section-head">
@@ -1987,7 +3483,7 @@ const App = {
   },
 
   /* ========================================================================
-     SUMMARY VIEW (Fits 100% on single screen)
+     SUMMARY VIEW
      ======================================================================== */
   renderSummaryView() {
     const sorted = [...this.state.players].sort((a, b) => b.score - a.score);
@@ -2005,7 +3501,7 @@ const App = {
           <div style="font-size:1.12rem; font-weight:800; margin:3px 0;">${this.escapeHtml(p.name)}</div>
           <div style="font-size:1.55rem; font-weight:900; color:var(--gold-300);">${p.score} <small style="font-size:0.75rem;">แต้ม</small></div>
           <div style="font-size:0.74rem; color:var(--text-muted); margin-top:4px;">
-            ตอบถูก ${p.correctTurns} • ฉกไวสุด ${p.steals}${p.fastestSec !== null ? ` • เร็วสุด ${p.fastestSec}วิ` : ""}
+            ตอบถูก ${p.correctTurns} • ฉกไวสุด ${p.steals}${p.fastestSec !== null ? ` • เร็วสุด ${p.fastestSec.toFixed(2)}s` : ""}
           </div>
         </div>
       `
@@ -2020,7 +3516,7 @@ const App = {
 
     const awards = [];
     if (fastestPl) {
-      awards.push(`⚡ <b>เสือปืนไวประจำศาล:</b> ${this.escapeHtml(fastestPl.name)} (${fastestPl.fastestSec} วินาที)`);
+      awards.push(`⚡ <b>เสือปืนไวประจำศาล:</b> ${this.escapeHtml(fastestPl.name)} (${fastestPl.fastestSec.toFixed(2)} วินาที)`);
     }
     if (topStealer && topStealer.steals > 0) {
       awards.push(`🦅 <b>จอมฉกแห่งบัลลังก์:</b> ${this.escapeHtml(topStealer.name)} (${topStealer.steals} ครั้ง)`);
@@ -2057,7 +3553,7 @@ const App = {
   },
 
   /* ========================================================================
-     50-CARD DECK MODAL
+     DECK INSPECTOR MODAL
      ======================================================================== */
   openDeckModal() {
     document.getElementById("deckModalBackdrop").classList.add("open");
@@ -2073,7 +3569,6 @@ const App = {
   renderDeckModalList(query, deckFilterId = null) {
     const q = String(query || "").trim().toLowerCase();
     const activeDeckId = deckFilterId || document.getElementById("deckSelect")?.value;
-    // ถ้าไม่ได้พิมพ์ค้นหา ให้แสดงเฉพาะสำรับที่เลือกอยู่ (เพื่อความลื่นไหลเมื่อมีกว่า 1,300 มาตรา) แต่ถ้าพิมพ์ค้นหา จะค้นจากทั้ง 5 หมวด!
     let pool = q
       ? window.LAW_CARDS
       : window.LAW_CARDS.filter((c) => !activeDeckId || c.deckId === activeDeckId);

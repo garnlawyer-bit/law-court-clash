@@ -1172,3 +1172,627 @@ body::after {
   overflow-y: auto;
   user-select: text;
 }
+
+
+/* ==========================================================================
+   PHASE 2 UPGRADE: GAME JUICE, TACTICAL PERKS, CANVAS FX & COURTROOM STAMPS
+   ========================================================================== */
+
+.fx-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 65;
+}
+
+/* 2.1 Hitstop Freeze (120ms high-impact frame freeze) + 250ms Crisp Screen Shake */
+body.hitstop-freeze {
+  filter: contrast(1.22) brightness(1.12);
+}
+body.hitstop-freeze * {
+  animation-play-state: paused !important;
+}
+
+body.shake-250 {
+  animation: shakeImpact250 0.25s cubic-bezier(.36,.07,.19,.97) both;
+}
+
+@keyframes shakeImpact250 {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  16% { transform: translate3d(-11px, -7px, 0) rotate(-0.7deg); }
+  34% { transform: translate3d(11px, 6px, 0) rotate(0.7deg); }
+  52% { transform: translate3d(-8px, 4px, 0); }
+  70% { transform: translate3d(7px, -4px, 0); }
+  86% { transform: translate3d(-4px, 2px, 0); }
+}
+
+/* 2.1 Semitone Escalation Combo Counter ("ร่วมคัดค้าน x2! -> x3! -> x4!") */
+.combo-counter-overlay {
+  position: fixed;
+  top: 74px;
+  right: 34px;
+  z-index: 62;
+  pointer-events: none;
+}
+
+.combo-badge-pop {
+  background: linear-gradient(135deg, #ef4444, #991b1b);
+  border: 2.5px solid var(--gold-300);
+  color: #fff;
+  padding: 8px 20px;
+  border-radius: 14px;
+  font-size: 1.45rem;
+  font-weight: 900;
+  letter-spacing: 1px;
+  box-shadow: 0 12px 32px rgba(220, 38, 38, 0.7), 0 0 24px rgba(251, 230, 156, 0.5);
+  transform: rotate(3deg);
+  animation: comboBounce 0.45s cubic-bezier(0.18, 0.89, 0.32, 1.38) forwards;
+}
+
+@keyframes comboBounce {
+  0% { transform: scale(0.4) rotate(-8deg); opacity: 0; }
+  55% { transform: scale(1.22) rotate(4deg); opacity: 1; }
+  100% { transform: scale(1) rotate(2deg); opacity: 1; }
+}
+
+/* 2.1 Shattering Objection Banner on False Objection ("ประท้วงเก้อ!") */
+.shatter-stage {
+  position: relative;
+  width: 680px;
+  height: 120px;
+}
+
+.shatter-shard {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #450a0a, #dc2626 35%, #991b1b 70%, #450a0a);
+  border: 3px solid var(--gold-300);
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.8);
+}
+
+.shatter-shard.s-left {
+  clip-path: polygon(0 0, 48% 0, 38% 54%, 52% 100%, 0 100%);
+  animation: shardFallLeft 0.95s cubic-bezier(.55,.06,.68,.19) forwards;
+}
+
+.shatter-shard.s-mid {
+  clip-path: polygon(48% 0, 66% 0, 74% 48%, 52% 100%, 38% 54%);
+  animation: shardFallMid 0.95s cubic-bezier(.55,.06,.68,.19) forwards;
+}
+
+.shatter-shard.s-right {
+  clip-path: polygon(66% 0, 100% 0, 100% 100%, 52% 100%, 74% 48%);
+  animation: shardFallRight 0.95s cubic-bezier(.55,.06,.68,.19) forwards;
+}
+
+@keyframes shardFallLeft {
+  0%, 16% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+  100% { transform: translate(-110px, 180px) rotate(-24deg); opacity: 0; }
+}
+@keyframes shardFallMid {
+  0%, 16% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+  100% { transform: translate(12px, 230px) rotate(14deg); opacity: 0; }
+}
+@keyframes shardFallRight {
+  0%, 16% { transform: translate(0, 0) rotate(0deg); opacity: 1; }
+  100% { transform: translate(120px, 175px) rotate(26deg); opacity: 0; }
+}
+
+/* Floating Score / Penalty Popout from Player Avatar (-70, -50, +150) */
+.seat-floating-delta {
+  position: absolute;
+  right: 12px;
+  top: 6px;
+  font-size: 1.25rem;
+  font-weight: 900;
+  pointer-events: none;
+  z-index: 25;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+  animation: floatDeltaUp 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.seat-floating-delta.neg { color: #ff4d4f; }
+.seat-floating-delta.pos { color: #34d399; }
+
+@keyframes floatDeltaUp {
+  0% { transform: translateY(12px) scale(0.5); opacity: 0; }
+  20% { transform: translateY(-4px) scale(1.22); opacity: 1; }
+  75% { transform: translateY(-18px) scale(1); opacity: 1; }
+  100% { transform: translateY(-28px) scale(0.92); opacity: 0; }
+}
+
+/* 1.3 Tactical Perks Compact Icon Strip on Player Seat */
+.tactical-perks-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(212, 175, 55, 0.2);
+}
+
+.perk-btn {
+  flex: 1;
+  background: rgba(8, 14, 28, 0.85);
+  border: 1px solid rgba(212, 175, 55, 0.42);
+  color: var(--gold-300);
+  border-radius: 6px;
+  padding: 2px 5px;
+  font-family: 'Kanit', sans-serif;
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  transition: all 0.15s ease;
+}
+
+.perk-btn:hover:not(:disabled) {
+  background: rgba(212, 175, 55, 0.26);
+  border-color: #fff3c4;
+  transform: translateY(-1px);
+}
+
+.perk-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+  filter: grayscale(0.7);
+}
+
+.perk-btn.used {
+  opacity: 0.22;
+  text-decoration: line-through;
+  border-style: dotted;
+}
+
+/* 2.2 Live Typing Tension Aura & Metallic Iron Lock Stamp */
+.seat-card.typing-pulse {
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.78), inset 0 0 14px rgba(56, 189, 248, 0.3) !important;
+}
+
+.iron-lock-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+  font-weight: 900;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: linear-gradient(135deg, #475569, #1e293b 60%, #0f172a);
+  color: #fde047;
+  border: 1.5px solid #94a3b8;
+  box-shadow: 0 3px 10px rgba(0,0,0,0.75), inset 0 1px 0 rgba(255,255,255,0.35);
+  animation: latchSlam 0.24s cubic-bezier(0.18, 0.89, 0.32, 1.35) both;
+}
+
+@keyframes latchSlam {
+  0% { transform: scale(2.1) rotate(-6deg); opacity: 0; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+/* 2.2 Photo-Finish Millisecond Comparison Bars */
+.photo-finish-box {
+  background: rgba(6, 10, 20, 0.76);
+  border: 1px solid rgba(212, 175, 55, 0.34);
+  border-radius: 10px;
+  padding: 7px 11px;
+  margin-bottom: 7px;
+  text-align: left;
+  flex-shrink: 0;
+}
+
+.pf-headline {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #fde047;
+  margin-bottom: 5px;
+}
+
+.pf-row {
+  display: grid;
+  grid-template-columns: 95px 1fr 56px;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.74rem;
+  margin-bottom: 3px;
+}
+
+.pf-track {
+  height: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.pf-fill {
+  height: 100%;
+  border-radius: 99px;
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pf-fill.win { background: linear-gradient(90deg, #f59e0b, #fde047); }
+.pf-fill.ok  { background: linear-gradient(90deg, #10b981, #6ee7b7); }
+.pf-fill.bad { background: linear-gradient(90deg, #ef4444, #991b1b); }
+
+/* 2.3 3D Card Verdict Slam + Shockwave Ring + Angled Rubber Stamp */
+.card-3d-inner.verdict-slam {
+  animation: cardLiftAndSlam 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes cardLiftAndSlam {
+  0%   { transform: rotateY(180deg) scale(1); }
+  38%  { transform: rotateY(180deg) scale(1.09) translateY(-10px); }
+  72%  { transform: rotateY(180deg) scale(0.985) translateY(2px); }
+  100% { transform: rotateY(180deg) scale(1) translateY(0); }
+}
+
+.card-shockwave-ring {
+  position: absolute;
+  inset: -6px;
+  border-radius: 24px;
+  border: 3px solid var(--gold-300);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.card-shockwave-ring.boom {
+  animation: oakShockwave 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes oakShockwave {
+  0%   { transform: scale(0.94); opacity: 0.95; border-width: 4px; }
+  100% { transform: scale(1.34); opacity: 0; border-width: 1px; }
+}
+
+.verdict-rubber-stamp {
+  position: absolute;
+  bottom: 36px;
+  right: 12px;
+  padding: 5px 12px;
+  font-size: 0.88rem;
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  border-radius: 6px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 8;
+  transform: rotate(-12deg) scale(2.5);
+}
+
+.verdict-rubber-stamp.stamped {
+  animation: rubberStampImpact 0.32s cubic-bezier(0.18, 0.89, 0.32, 1.25) forwards;
+}
+
+.verdict-rubber-stamp.stamp-valid {
+  color: #6ee7b7;
+  background: rgba(6, 78, 59, 0.88);
+  border: 3px double #34d399;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65), 0 0 14px rgba(52, 211, 153, 0.45);
+}
+
+.verdict-rubber-stamp.stamp-overturned {
+  color: #fecaca;
+  background: rgba(127, 29, 29, 0.92);
+  border: 3px double #f87171;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.7), 0 0 16px rgba(239, 68, 68, 0.55);
+}
+
+.verdict-rubber-stamp.stamp-dismissed {
+  color: #fef08a;
+  background: rgba(120, 53, 15, 0.92);
+  border: 3px double #facc15;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.7);
+}
+
+@keyframes rubberStampImpact {
+  0%   { opacity: 0; transform: rotate(-18deg) scale(2.5); }
+  70%  { opacity: 1; transform: rotate(-11deg) scale(0.94); }
+  100% { opacity: 0.96; transform: rotate(-12deg) scale(1); }
+}
+
+/* 2.4 Flowing Golden-Orange Flame Gradient Border on 3-Streak Players */
+.seat-card.on-fire {
+  position: relative;
+  border-color: transparent !important;
+  background:
+    linear-gradient(155deg, rgba(26, 18, 12, 0.95), rgba(38, 17, 9, 0.96)) padding-box,
+    linear-gradient(var(--flame-angle, 45deg), #facc15, #f97316, #dc2626, #fde047, #ea580c) border-box;
+  border: 2px solid transparent !important;
+  animation: flameFlowSpin 1.4s linear infinite;
+}
+
+@keyframes flameFlowSpin {
+  0%   { box-shadow: 0 0 14px rgba(249, 115, 22, 0.65), inset 0 0 12px rgba(251, 146, 60, 0.22); filter: hue-rotate(0deg); }
+  50%  { box-shadow: 0 0 24px rgba(234, 88, 12, 0.9), 0 0 36px rgba(250, 204, 21, 0.4), inset 0 0 18px rgba(251, 146, 60, 0.35); filter: hue-rotate(-8deg); }
+  100% { box-shadow: 0 0 14px rgba(249, 115, 22, 0.65), inset 0 0 12px rgba(251, 146, 60, 0.22); filter: hue-rotate(0deg); }
+}
+
+.seat-score.rolling {
+  color: #fef08a;
+  text-shadow: 0 0 12px rgba(250, 204, 21, 0.85);
+  transform: scale(1.12);
+  transition: transform 0.15s ease;
+}
+
+/* 2.5 Final 3-Second Heartbeat Lub-Dub Vignette */
+.tension-vignette.final-3s {
+  opacity: 1;
+  box-shadow: inset 0 0 90px rgba(180, 20, 30, 0.55);
+  animation: lubDubVignette 0.58s infinite;
+}
+
+@keyframes lubDubVignette {
+  0%   { box-shadow: inset 0 0 70px rgba(180, 20, 30, 0.38); }
+  18%  { box-shadow: inset 0 0 115px rgba(220, 38, 38, 0.78); }
+  32%  { box-shadow: inset 0 0 75px rgba(180, 20, 30, 0.42); }
+  50%  { box-shadow: inset 0 0 135px rgba(239, 68, 68, 0.92); }
+  100% { box-shadow: inset 0 0 70px rgba(180, 20, 30, 0.38); }
+}
+
+
+/* ==========================================================================
+   SKEET_SHOOT ARENA: 5-TARGET PARABOLIC CLAY DISC SHOOTING GALLERY (100vh)
+   ========================================================================== */
+
+.skeet-arena-overlay {
+  position: fixed;
+  top: 54px;
+  left: 295px;
+  right: 16px;
+  bottom: 14px;
+  z-index: 48;
+  display: none;
+  border-radius: 18px;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 80% 55% at 50% 100%, rgba(212, 175, 55, 0.16), transparent 65%),
+    radial-gradient(circle at 50% 30%, rgba(17, 32, 66, 0.92), rgba(7, 12, 24, 0.96));
+  border: 2px solid rgba(240, 202, 99, 0.55);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.85), inset 0 0 60px rgba(0, 0, 0, 0.7);
+}
+
+@media (max-width: 900px) {
+  .skeet-arena-overlay {
+    left: 12px;
+    right: 12px;
+  }
+}
+
+.skeet-arena-overlay.open {
+  display: block;
+}
+
+.skeet-arena-overlay.shooter-active {
+  cursor: crosshair;
+}
+
+.skeet-arena-overlay.weapon-jammed {
+  cursor: not-allowed;
+}
+
+.skeet-hud-top {
+  position: absolute;
+  top: 14px;
+  left: 18px;
+  right: 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.skeet-hud-badge {
+  display: inline-block;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #fde047;
+  background: rgba(153, 27, 27, 0.85);
+  border: 1px solid #facc15;
+  padding: 3px 11px;
+  border-radius: 99px;
+  margin-bottom: 5px;
+}
+
+.skeet-hud-title {
+  font-size: clamp(1.2rem, 2.2vw, 1.75rem);
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.85);
+  max-width: 620px;
+}
+
+.skeet-weapon-pill {
+  font-size: 0.84rem;
+  font-weight: 800;
+  padding: 5px 14px;
+  border-radius: 99px;
+  margin-bottom: 4px;
+}
+
+.skeet-weapon-pill.ready {
+  background: rgba(16, 185, 129, 0.22);
+  border: 1.5px solid #34d399;
+  color: #6ee7b7;
+}
+
+.skeet-weapon-pill.jammed {
+  background: rgba(220, 38, 38, 0.32);
+  border: 1.5px solid #f87171;
+  color: #fecaca;
+  animation: jamBlink 0.25s infinite alternate;
+}
+
+.skeet-weapon-pill.spectator {
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid #64748b;
+  color: #cbd5e1;
+}
+
+@keyframes jamBlink {
+  from { transform: scale(1); }
+  to { transform: scale(1.04); }
+}
+
+.skeet-timer-readout {
+  font-size: 1.55rem;
+  font-weight: 900;
+  color: var(--gold-300);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ควันจางๆ พุ่งขึ้นจากเครื่องยิงเป้าขอบล่างจอตอน "PULL!" */
+.skeet-launch-smoke {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -20px;
+  height: 110px;
+  background: radial-gradient(ellipse 75% 80% at 50% 100%, rgba(226, 232, 240, 0.24), transparent 72%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.skeet-launch-smoke.puff {
+  animation: smokePuffUp 1.15s ease-out forwards;
+}
+
+@keyframes smokePuffUp {
+  0%   { opacity: 0; transform: translateY(25px) scaleY(0.6); }
+  25%  { opacity: 0.95; transform: translateY(0) scaleY(1.1); }
+  100% { opacity: 0; transform: translateY(-38px) scaleY(1.45); }
+}
+
+.skeet-targets-layer,
+.skeet-callouts-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* เป้าบินทรงจานร่อนตราชั่งทองคำ-ดินเผา */
+.skeet-disc {
+  position: absolute;
+  width: 122px;
+  height: 122px;
+  margin-left: -61px;
+  margin-bottom: -61px;
+  border-radius: 50%;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background:
+    radial-gradient(circle at 35% 30%, #fde68a 0%, #d97706 38%, #7c2d12 76%, #3b1106 100%);
+  border: 3.5px solid #fef08a;
+  box-shadow:
+    0 12px 26px rgba(0, 0, 0, 0.75),
+    0 0 18px rgba(245, 158, 11, 0.45),
+    inset 0 0 0 5px rgba(254, 240, 138, 0.22);
+  transition: transform 0.08s ease;
+  user-select: none;
+}
+
+.skeet-arena-overlay.shooter-active .skeet-disc:hover {
+  box-shadow:
+    0 0 28px rgba(254, 240, 138, 0.95),
+    inset 0 0 0 6px rgba(255, 255, 255, 0.4);
+}
+
+.skeet-disc-emblem {
+  font-size: 0.78rem;
+  opacity: 0.85;
+  line-height: 1;
+  margin-bottom: 2px;
+}
+
+.skeet-disc-label {
+  font-size: 1.22rem;
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.92);
+  padding: 0 6px;
+  line-height: 1.15;
+}
+
+/* เป้าหลอกที่ถูกยิงแฉลบ -> กระดอนเป็นสีเทาเหล็ก */
+.skeet-disc.ricochet-steel {
+  background: radial-gradient(circle at 35% 30%, #cbd5e1, #64748b 50%, #1e293b 90%) !important;
+  border-color: #94a3b8 !important;
+  box-shadow: 0 8px 18px rgba(0,0,0,0.7) !important;
+  animation: discRicochetWobble 0.36s ease;
+}
+
+@keyframes discRicochetWobble {
+  0%   { transform: scale(1) rotate(0deg); }
+  30%  { transform: scale(0.88) rotate(16deg); }
+  65%  { transform: scale(1.06) rotate(-10deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+/* เงาเป้าทองคำ (Afterimage 0.6s) หลัง First Blood ให้คนที่ 2-3 ยิงตามเก็บแต้มรองได้ */
+.skeet-disc.golden-afterimage {
+  background: radial-gradient(circle, rgba(254, 240, 138, 0.52), rgba(245, 158, 11, 0.18)) !important;
+  border: 2.5px dashed #fef08a !important;
+  box-shadow: 0 0 34px rgba(250, 204, 21, 0.9) !important;
+  animation: afterimagePulse 0.22s infinite alternate;
+}
+
+@keyframes afterimagePulse {
+  from { opacity: 0.92; transform: scale(1.04); }
+  to   { opacity: 0.55; transform: scale(0.96); }
+}
+
+.skeet-disc.shattered-gone {
+  display: none !important;
+}
+
+/* ป้ายลอยค้างกลางอากาศตรงจุดที่ยิงเป้าแตก / ยิงแฉลบ */
+.skeet-midair-callout {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 6px 14px;
+  border-radius: 99px;
+  font-weight: 900;
+  font-size: 0.9rem;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 12;
+  animation: calloutPopFloat 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.skeet-midair-callout.hit {
+  background: linear-gradient(135deg, #f59e0b, #b45309);
+  border: 2px solid #fef08a;
+  color: #fff;
+  box-shadow: 0 8px 25px rgba(245, 158, 11, 0.65);
+}
+
+.skeet-midair-callout.miss {
+  background: rgba(127, 29, 29, 0.92);
+  border: 1.5px solid #f87171;
+  color: #fecaca;
+}
+
+@keyframes calloutPopFloat {
+  0%   { opacity: 0; transform: translate(-50%, -20%) scale(0.5); }
+  18%  { opacity: 1; transform: translate(-50%, -50%) scale(1.12); }
+  80%  { opacity: 1; transform: translate(-50%, -72%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -90%) scale(0.95); }
+}
