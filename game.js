@@ -3043,7 +3043,7 @@ const App = {
     if (this.state.phase === "TURN") {
       const livePts = ScoreCalc.turnPoints(ratio, mult);
       badge.style.display = "inline-block";
-      badge.textContent = `⚡ ความเร็วตอนนี้ +${livePts} แต้ม`;
+      badge.textContent = `⚡ +${livePts} แต้ม`;
     } else if (this.state.phase === "OBJECTION") {
       const pressBonus = ScoreCalc.objectionPressBonus(ratio, true);
       badge.style.display = "inline-block";
@@ -3223,8 +3223,8 @@ const App = {
     const isMyActiveTurn = s.phase === "TURN" && turnPlayer && turnPlayer.id === this.myPlayerId;
     if (s.phase === "TURN") {
       phaseLabel.textContent = isMyActiveTurn
-        ? `🚨 ถึงตาคุณแล้ว!! (${turnPlayer.name})`
-        : `⏳ รอคิวของ "${turnPlayer.name}"`;
+        ? `🚨 ถึงตาคุณแล้ว!!`
+        : `⏳ รอคิว: "${turnPlayer.name}"`;
     } else if (s.phase === "OBJECTION") phaseLabel.textContent = `🚨 เปิดให้กด "คัดค้าน!!" (5.0s)`;
     else if (s.phase === "SKEET_SHOOT") phaseLabel.textContent = `🎯 ดวลยิงเป้าบิน 5 มาตรา! (4.5s)`;
     else if (s.phase === "FLASH_RUSH") phaseLabel.textContent = `⚖️ ศาลสั่งเพิกถอนเอง! FLASH RUSH (4.0s)`;
