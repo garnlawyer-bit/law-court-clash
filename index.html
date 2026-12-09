@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ศาลเดือด ชิงมาตรา — Modern Courtroom Legal Playing Card Game</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700;800;900&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+</head>
+<body>
+  <!-- ขอบจอกะพริบสีแดงช่วงคัดค้าน 7 วินาที -->
+  <div id="tensionVignette" class="tension-vignette"></div>
+
+  <!-- ป้ายกราฟิกพุ่งตัดจอ -->
+  <div id="dramaticOverlay" class="dramatic-overlay"></div>
+
+  <!-- แถบบนสุด (54px คงที่) -->
+  <header class="court-topbar">
+    <div class="brand-lockup">
+      <div class="brand-emblem">⚖️</div>
+      <div>
+        <div class="brand-title">ศาลเดือด ชิงมาตรา</div>
+        <div class="brand-sub">MODERN COURTROOM • เกมไพ่ทายเลขมาตรากฎหมายไทย</div>
+      </div>
+    </div>
+    <div class="topbar-controls">
+      <button id="btnInspectDeck" class="btn btn-outline-gold" type="button">
+        📚 ดูสำรับไพ่ทั้งหมด
+      </button>
+      <button id="btnToggleSound" class="btn btn-outline-gold" type="button">
+        🔊 เสียง: เปิด
+      </button>
+      <button id="btnBackLobby" class="btn btn-outline-gold" type="button" style="display:none;">
+        🏛️ กลับห้องเตรียมคดี
+      </button>
+    </div>
+  </header>
+
+  <!-- ========================================================================
+       1. หน้าห้องเตรียมคดี (LOBBY — พอดีจอ 100% ไม่ต้องเลื่อน)
+       ======================================================================== -->
+  <main id="viewLobby" class="view-section active">
+    <div class="lobby-grid">
+      <section class="court-panel lobby-col">
+        <div class="panel-heading">
+          <span>🔨</span>
+          <span>ตั้งบัลลังก์ & รายชื่อผู้เล่น</span>
+        </div>
+
+        <div class="mode-tabs" role="tablist">
+          <div class="mode-tab active" data-mode="bots" onclick="App.setLobbyMode('bots')">
+            <span class="mode-tab-title">🤖 ทดลองเล่นกับบอท</span>
+            <span class="mode-tab-desc">ทดสอบเกมทันทีคนเดียว</span>
+          </div>
+          <div class="mode-tab" data-mode="online" onclick="App.setLobbyMode('online')">
+            <span class="mode-tab-title">🌐 ห้องออนไลน์ (แยกจอ)</span>
+            <span class="mode-tab-desc">ส่งรหัส/ลิงก์ให้ทีมเข้าเล่น</span>
+          </div>
+          <div class="mode-tab" data-mode="join" onclick="App.setLobbyMode('join')">
+            <span class="mode-tab-title">🔑 เข้าร่วมห้องเพื่อน</span>
+            <span class="mode-tab-desc">กรอกรหัสห้อง 4 หลัก</span>
+          </div>
+        </div>
+
+        <!-- โหมดเข้าร่วมห้อง -->
+        <div id="joinRoomBox" style="display:none;">
+          <div class="field-group">
+            <label class="field-label">รหัสห้องพิจารณาคดี (4 หลักจากหัวหน้าห้อง)</label>
+            <div class="roster-add-row">
+              <input id="joinCodeInput" class="court-input" type="text" placeholder="เช่น 4829" maxlength="12" style="text-transform:uppercase; font-size:1.15rem; letter-spacing:3px; text-align:center;" />
+              <button class="btn btn-gold" type="button" onclick="App.connectToRoom()">เชื่อมต่อห้อง</button>
+            </div>
+          </div>
+          <div id="joinStatusArea" class="online-room-box" style="display:none;"></div>
+        </div>
+
+        <!-- โหมดตั้งห้อง -->
+        <div id="hostSetupBox" style="display:flex; flex-direction:column; flex:1; min-height:0;">
+          <div class="field-group">
+            <label class="field-label">1. เลือกหมวดกฎหมายหลัก</label>
+            <div id="categoryTabs" style="display:grid; grid-template-columns:repeat(5, 1fr); gap:6px;"></div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="deckSelect">2. เลือกภาค / ลักษณะ (เล่นครบทุกใบในภาคหรือลักษณะที่เลือก)</label>
+            <select id="deckSelect" class="court-select"></select>
+            <div id="deckDescText" style="font-size:0.73rem; color:var(--text-muted); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"></div>
+          </div>
+
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <div class="field-group">
+              <label class="field-label">จำนวนไพ่ในภาค/ลักษณะนี้</label>
+              <div id="deckTotalCardsBadge" class="court-input" style="display:flex; align-items:center; justify-content:center; font-weight:700; color:var(--gold-300); background:rgba(212,175,55,0.12);">
+                🂡 เล่นครบทั้งหมด 50 ใบ
+              </div>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="cardOrderSelect">การสับสำรับไพ่</label>
+              <select id="cardOrderSelect" class="court-select">
+                <option value="shuffle" selected>🔀 สับไพ่สุ่มลำดับมาตรา</option>
+                <option value="sequential">📖 เรียงตามลำดับเลขมาตรา</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label">รายชื่อผู้เล่น (พิมพ์ชื่อแล้วกด Enter — เริ่มเกมระบบสุ่มลำดับคิวให้อัตโนมัติ)</label>
+            <div class="roster-add-row">
+              <input id="playerNameInput" class="court-input" type="text" placeholder="พิมพ์ชื่อผู้เล่น เช่น ทนายกานต์, นนท์, เมย์..." maxlength="24" />
+              <button id="btnAddPlayer" class="btn btn-outline-gold" type="button" style="white-space:nowrap; padding:0 16px;">+ เพิ่มชื่อ</button>
+            </div>
+            <div id="rosterChips" class="roster-chips"></div>
+          </div>
+
+          <div id="onlineHostBox" class="online-room-box" style="display:none;">
+            <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span style="font-size:0.8rem; color:var(--text-muted);">รหัสห้อง:</span>
+                <span id="hostRoomCodeDisplay" class="room-code-badge">----</span>
+                <button class="btn btn-outline-gold" type="button" onclick="App.copyInviteLink()">📋 คัดลอกลิงก์</button>
+                <button class="btn btn-outline-gold" type="button" onclick="App.openTestTab()">🗔 เปิดจอจำลอง</button>
+              </div>
+              <div id="onlineConnBadge" style="font-size:0.78rem; color:#6ee7b7;">กำลังเตรียมห้อง...</div>
+            </div>
+            <div style="display:flex; align-items:center; gap:8px; margin-top:7px; font-size:0.8rem; color:var(--gold-300);">
+              <span style="white-space:nowrap;">ชื่อของคุณ (Host):</span>
+              <select id="hostSelfSelect" class="court-select" style="padding:4px 8px; font-size:0.84rem;"></select>
+            </div>
+            <div id="claimedSeatsStatus" style="margin-top:5px; font-size:0.76rem; color:var(--text-muted);"></div>
+          </div>
+
+          <div style="margin-top:auto; padding-top:6px;">
+            <button id="btnStartCourt" class="btn btn-gold" type="button" style="width:100%; font-size:1.1rem; padding:12px;">
+              🎲 สับไพ่สุ่มคิวผู้เล่น & เปิดบัลลังก์!
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ฝั่งขวา: กติกาคะแนนตามความเร็ววินาที & การประท้วง -->
+      <aside class="court-panel lobby-col">
+        <div class="panel-heading">
+          <span>⚡</span>
+          <span>กติกา & สัดส่วนคะแนนตามความเร็ววินาที</span>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:10px; font-size:0.86rem; line-height:1.52;">
+          <div style="background:rgba(6,10,20,0.58); padding:10px 12px; border-radius:11px; border-left:3px solid var(--gold-400);">
+            <strong style="color:var(--gold-300);">1. จั่วไพ่ตอบตามคิว (15 วินาที — ยิ่งตอบไว แต้มยิ่งพุ่ง!)</strong>
+            <div style="color:var(--text-muted); font-size:0.81rem; margin-top:2px;">
+              หน้าไพ่โชว์ <b>"ชื่อมาตรา"</b> พิมพ์เฉพาะ <b>"เลขมาตรา"</b> เช่น <code>59</code> หรือ <code>1(4)</code><br/>
+              • คะแนนคิดเป็นสัดส่วนเสี้ยววินาที: <b>ฐาน 60 + โบนัสความเร็วสูงสุด +90</b> (รวม <b>+60 ถึง +150 แต้ม</b>!)
+            </div>
+          </div>
+
+          <div style="background:rgba(6,10,20,0.58); padding:10px 12px; border-radius:11px; border-left:3px solid var(--crimson-500);">
+            <strong style="color:#fca5a5;">2. ช่วงระทึก "คัดค้าน!!" (7 วินาที)</strong>
+            <div style="color:var(--text-muted); font-size:0.81rem; margin-top:2px;">
+              โชว์เลขที่ตอบแต่<b>ยังไม่เฉลย</b>! ใครมั่นใจว่าผิด กด <b>"คัดค้าน!!"</b> (<code>Spacebar</code>) ยิ่งกดไว ยิ่งได้โบนัสเปิดประเด็นเพิ่มสูงสุด <b>+30 แต้ม</b>!<br/>
+              • <b>ประท้วงเก้อ / อุปทานหมู่:</b> ถ้าเพื่อนตอบถูกอยู่แล้ว คนเปิดประเด็นคนแรกโดน <b>-70</b> คนแห่กดตามโดน <b>-50</b>!
+            </div>
+          </div>
+
+          <div style="background:rgba(6,10,20,0.58); padding:10px 12px; border-radius:11px; border-left:3px solid #fb923c;">
+            <strong style="color:#fdba74;">3. ดวลพิมพ์แก้พร้อมกัน! (Blind Showdown 5.5 วินาที)</strong>
+            <div style="color:var(--text-muted); font-size:0.81rem; margin-top:2px;">
+              ถ้าคำตอบเดิมผิดจริง ผู้คัดค้านทุกคนพิมพ์เลขแก้แข่งความไว!<br/>
+              • 🥇 <b>ถูกไวอันดับ 1:</b> ฐาน 100 + โบนัสความไวกด&พิมพ์ (รวม <b>+110 ถึง +200 แต้ม</b>)<br/>
+              • 🥈 <b>ถูกตามหลัง:</b> ได้ตามสัดส่วนความเร็วของตัวเอง (<b>+55 ถึง +120 แต้ม</b>)<br/>
+              • 💥 <b>คัดค้านถูกจุดแต่พิมพ์เลขแก้ผิด:</b> หักเบาลงเหลือ <b>-40 แต้ม</b>
+            </div>
+          </div>
+
+          <div style="background:rgba(6,10,20,0.58); padding:10px 12px; border-radius:11px; border-left:3px solid #fde047;">
+            <strong style="color:#fef08a;">4. ไฟลุกค่าหัว 🔥 (+80) & ไพ่ทองศึกชิงมาตรา ✨ (สูงสุด +240)</strong>
+            <div style="color:var(--text-muted); font-size:0.81rem; margin-top:2px;">
+              ตอบถูกในคิว 3 ใบติด ติดไฟลุกมีค่าหัว <b>+80</b> ให้คนฉก! และทุกใบที่ 8 จะจั่วเจอ <b>ไพ่ทองไร้คิว</b> คิดแต้มความไวคูณสอง (สูงสุด <b>+240 แต้ม</b>)!
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- ========================================================================
+       2. หน้าโต๊ะบัลลังก์ไพ่ (ARENA — เต็มจอ Widescreen 100% ไม่ต้องเลื่อน!)
+       ======================================================================== -->
+  <main id="viewArena" class="view-section">
+    <div class="arena-layout">
+      <!-- แถบซ้าย: ความคืบหน้าสำรับไพ่ + ลำดับคิวผู้เล่นแนวตั้ง -->
+      <aside class="arena-sidebar">
+        <div class="sidebar-deck-box">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+            <span id="arenaDeckBadge" style="font-size:0.72rem; color:var(--gold-300); font-weight:700;">ป.อ.</span>
+            <span id="cardCounterText" style="font-size:0.82rem; color:var(--gold-300); font-weight:800;">ไพ่ใบที่ 1 / 50</span>
+          </div>
+          <div id="arenaDeckTitle" style="font-size:0.78rem; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px;">ภาค ๑ บทบัญญัติทั่วไป</div>
+          <div class="progress-bar-track">
+            <div id="cardProgressBar" class="progress-bar-fill" style="width:2%;"></div>
+          </div>
+          <div id="viewerIdentityBadge" style="font-size:0.74rem; color:#93c5fd; margin-top:5px;"></div>
+        </div>
+
+        <div style="font-size:0.76rem; color:var(--gold-300); font-weight:700; letter-spacing:0.5px; padding:0 4px;">
+          ลำดับคิวเบิกความ & คะแนนสด
+        </div>
+
+        <!-- รายชื่อที่นั่งผู้เล่น -->
+        <section id="playersBench" class="players-bench"></section>
+      </aside>
+
+      <!-- โต๊ะกลาง-ขวา: สำรับไพ่ 3D (ซ้าย) + แผงเวลา/คะแนนความเร็ว/โต้ตอบ (ขวา) -->
+      <section class="arena-table">
+        <!-- สำรับไพ่มาตรากฎหมายทรงไพ่ป๊อก/ทาโรต์ 5:7 -->
+        <div class="playing-card-wrapper">
+          <div class="deck-stack-layer s1"></div>
+          <div class="deck-stack-layer s2"></div>
+          <div class="card-3d-scene">
+            <div id="card3dInner" class="card-3d-inner">
+              <!-- หลังไพ่ -->
+              <div class="playing-card-face playing-card-back">
+                <div class="playing-card-back-inner">
+                  <div class="playing-card-back-medallion">⚖️</div>
+                  <div style="margin-top:12px; font-size:0.85rem; font-weight:800; color:var(--gold-300); letter-spacing:2px;">COURT DECK</div>
+                </div>
+              </div>
+              <!-- หน้าไพ่ -->
+              <div id="cardFaceFront" class="playing-card-face playing-card-front">
+                <div class="playing-card-front-inner">
+                  <div class="card-watermark">⚖️</div>
+                  <!-- มุมไพ่บนซ้าย -->
+                  <div class="card-corner top-left">
+                    <span id="cornerRankTL" class="corner-rank">1</span>
+                    <span id="cornerSuitTL" class="corner-suit">⚖️</span>
+                  </div>
+                  <!-- มุมไพ่ล่างขวา (กลับหัว 180 องศาเหมือนไพ่จริง) -->
+                  <div class="card-corner bottom-right">
+                    <span id="cornerRankBR" class="corner-rank">1</span>
+                    <span id="cornerSuitBR" class="corner-suit">⚖️</span>
+                  </div>
+
+                  <div id="cardLawTag" class="card-law-tag">ประมวลกฎหมายอาญา</div>
+                  <div id="cardSectionTitle" class="card-section-title">เคหสถาน</div>
+                  <div id="cardSectionSubtitle" class="card-section-subtitle" style="display:none;"></div>
+                  <div id="cardBottomCaption" class="card-bottom-caption">ทายเลขมาตรากฎหมาย</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- แผงควบคุมด้านขวาของไพ่ -->
+        <div class="console-column">
+          <div id="timerStrip" class="timer-strip">
+            <div class="timer-header">
+              <span id="phaseLabelText">กำลังจั่วไพ่...</span>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span id="livePotentialBadge" class="live-speed-potential">⚡ +150 แต้ม</span>
+                <span id="timerRemainingText" style="font-variant-numeric: tabular-nums; min-width:44px; text-align:right;">15.0s</span>
+              </div>
+            </div>
+            <div class="timer-track">
+              <div id="timerFillBar" class="timer-fill"></div>
+            </div>
+          </div>
+
+          <div id="actionBox" class="action-box"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- ========================================================================
+       3. หน้าสรุปคำพิพากษาท้ายเกม (SUMMARY — พอดีจอ 100% ไม่ต้องเลื่อนหน้าเว็บ)
+       ======================================================================== -->
+  <main id="viewSummary" class="view-section">
+    <div class="court-panel summary-panel">
+      <div style="flex-shrink:0;">
+        <h1 style="font-size:1.55rem; color:var(--gold-300);">🏆 ปิดบัลลังก์! คำพิพากษาสรุปผล</h1>
+        <p id="summarySubtitle" style="color:var(--text-muted); font-size:0.84rem;"></p>
+      </div>
+
+      <div id="podiumGrid" class="podium-grid"></div>
+      <div id="awardsSection" style="margin-bottom:8px; text-align:left; flex-shrink:0;"></div>
+      <div id="missedReviewSection" style="flex:1; min-height:0; display:flex; flex-direction:column; text-align:left; overflow:hidden;"></div>
+
+      <div style="padding-top:10px; flex-shrink:0;">
+        <button class="btn btn-gold" type="button" onclick="App.backToLobby(true)">
+          🔄 เล่นรอบใหม่ / เลือกสำรับภาคหรือลักษณะถัดไป (ใช้รายชื่อเดิม)
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <!-- MODAL: ดูรายการไพ่ทั้ง 50 มาตรา -->
+  <div id="deckModalBackdrop" class="court-modal-backdrop" onclick="if(event.target===this) App.closeDeckModal()">
+    <div class="court-modal">
+      <div class="court-modal-header">
+        <div>
+          <strong style="font-size:1.08rem; color:var(--gold-300);">📚 สำรับไพ่ชุดที่ 1: ประมวลกฎหมายอาญา (50 มาตรา)</strong>
+          <div style="font-size:0.78rem; color:var(--text-muted);">หน้าไพ่โชว์ "ชื่อมาตรา" • เฉลยโชว์ "เลขมาตรา + มาตราเต็ม"</div>
+        </div>
+        <button class="btn btn-outline-gold" type="button" onclick="App.closeDeckModal()">✕ ปิด</button>
+      </div>
+      <div class="court-modal-body">
+        <input id="deckSearchInput" class="court-input" type="text" placeholder="ค้นหาชื่อมาตรา หรือ เลขมาตรา..." style="margin-bottom:12px;" oninput="App.renderDeckModalList(this.value)" />
+        <div id="deckModalList" style="display:flex; flex-direction:column; gap:8px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="cards_data.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
