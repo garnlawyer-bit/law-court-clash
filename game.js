@@ -3640,13 +3640,23 @@ const App = {
     this.renderActionBox(card, turnPlayer);
   },
 
-  syncYourTurnAlerts(isMyActiveTurn, turnPlayer, card) {
+  syncYourTurnAlerts(isMyActiveTurn) {
     const spotlight = document.getElementById("yourTurnSpotlight");
-    if (spotlight) {
-      spotlight.classList.toggle("active", Boolean(isMyActiveTurn));
-    }
+    const tableSection = document.getElementById("arenaTableSection");
+    const tableBanner = document.getElementById("yourTurnTableBanner");
+    const cardWrapper = document.getElementById("playingCardWrapper");
 
-    if (!isMyActiveTurn) return;
+    const active = Boolean(isMyActiveTurn);
+    if (spotlight) spotlight.classList.toggle("active", active);
+    if (tableSection) tableSection.classList.toggle("has-my-turn-banner", active);
+    if (tableBanner) tableBanner.classList.toggle("active", active);
+    if (cardWrapper) cardWrapper.classList.toggle("my-turn-card-halo", active);
+
+    if (!active) {
+      if (spotlight) spotlight.classList.remove("edge-burst");
+      if (tableBanner) tableBanner.classList.remove("pop-in");
+      return;
+    }
 
     const s = this.state;
     const turnKey = `${s.cardIndex}_${s.turnIndex}_${s.phaseStartedAt}`;
@@ -3655,32 +3665,25 @@ const App = {
 
     SoundFX.yourTurnAlert();
 
-    const splash = document.getElementById("yourTurnCenterSplash");
-    if (splash) {
-      splash.innerHTML = `
-        <div class="your-turn-splash-card">
-          <div class="your-turn-splash-main">🚨 ถึงตาคุณแล้ว!! 🚨</div>
-          <div class="your-turn-splash-sub">🎙️ ${this.escapeHtml(turnPlayer.name)} • พิมพ์เลขมาตรา "${this.escapeHtml(card.title)}" เลย!</div>
-        </div>
-      `;
-      splash.classList.add("pop");
-      clearTimeout(this._yourTurnSplashTimer);
-      this._yourTurnSplashTimer = setTimeout(() => {
-        splash.classList.remove("pop");
-        splash.innerHTML = "";
-      }, 1220);
+    // กระพริบขอบจอ 4 ด้าน + เด้งแถบด้านบนโต๊ะโดย "ไม่บังหน้าไพ่คำถาม" แม้แต่วินาทีเดียว!
+    if (spotlight) {
+      spotlight.classList.remove("edge-burst");
+      void spotlight.offsetWidth;
+      spotlight.classList.add("edge-burst");
+    }
+    if (tableBanner) {
+      tableBanner.classList.remove("pop-in");
+      void tableBanner.offsetWidth;
+      tableBanner.classList.add("pop-in");
     }
   },
 
   hideYourTurnAlerts() {
     this.lastAlertedMyTurnKey = "";
-    const spotlight = document.getElementById("yourTurnSpotlight");
-    if (spotlight) spotlight.classList.remove("active");
-    const splash = document.getElementById("yourTurnCenterSplash");
-    if (splash) {
-      splash.classList.remove("pop");
-      splash.innerHTML = "";
-    }
+    document.getElementById("yourTurnSpotlight")?.classList.remove("active", "edge-burst");
+    document.getElementById("arenaTableSection")?.classList.remove("has-my-turn-banner");
+    document.getElementById("yourTurnTableBanner")?.classList.remove("active", "pop-in");
+    document.getElementById("playingCardWrapper")?.classList.remove("my-turn-card-halo");
   },
 
   renderActionBox(card, turnPlayer) {

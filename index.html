@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700;800;900&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261209sync" />
+  <link rel="stylesheet" href="styles.css?v=20261209nocover" />
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
 </head>
 <body>
@@ -17,13 +17,8 @@
   <!-- ขอบจอกะพริบสีแดงจังหวะหัวใจเต้นตึก-ตัก (ช่วงคัดค้าน & 3 วินาทีสุดท้าย) -->
   <div id="tensionVignette" class="tension-vignette"></div>
 
-  <!-- กรอบแสงสปอตไลต์ + ป้ายไฟกะพริบขนาดใหญ่เตือน "ถึงตาคุณแล้ว!!" เฉพาะหน้าจอเจ้าของคิว -->
-  <div id="yourTurnSpotlight" class="your-turn-spotlight">
-    <div class="your-turn-top-beacon">
-      🚨 ถึงตาคุณแล้ว!! รีบพิมพ์เลขมาตราเลย! 🚨
-    </div>
-  </div>
-  <div id="yourTurnCenterSplash" class="your-turn-center-splash"></div>
+  <!-- กรอบแสงสปอตไลต์รอบขอบจอ 4 ด้านเตือน "ถึงตาคุณแล้ว!!" (ไม่บังการ์ดคำถามแม้แต่พิกเซลเดียว) -->
+  <div id="yourTurnSpotlight" class="your-turn-spotlight"></div>
 
   <!-- ป้ายกราฟิกพุ่งตัดจอ + แบนเนอร์แตกร้าว + ตัวนับคอมโบคัดค้าน -->
   <div id="dramaticOverlay" class="dramatic-overlay"></div>
@@ -239,7 +234,12 @@
       </aside>
 
       <!-- โต๊ะกลาง-ขวา: สำรับไพ่ 3D (ซ้าย) + แผงเวลา/คะแนนความเร็ว/โต้ตอบ (ขวา) -->
-      <section class="arena-table">
+      <section id="arenaTableSection" class="arena-table">
+        <!-- แถบไฟกะพริบขนาดใหญ่ด้านบนโต๊ะ (แยกแถวชัดเจน ไม่บังหน้าไพ่คำถาม 100%) -->
+        <div id="yourTurnTableBanner" class="your-turn-table-banner">
+          🚨 ถึงตาคุณแล้ว!! อ่านชื่อมาตราบนไพ่แล้วพิมพ์เลขตอบเลย! 🚨
+        </div>
+
         <!-- สำรับไพ่มาตรากฎหมายทรงไพ่ป๊อก/ทาโรต์ 5:7 -->
         <div id="playingCardWrapper" class="playing-card-wrapper">
           <div class="deck-stack-layer s1"></div>
@@ -343,7 +343,7 @@
     </div>
   </div>
 
-  <script src="cards_data.js?v=20261209sync"></script>
-  <script src="game.js?v=20261209sync"></script>
+  <script src="cards_data.js?v=20261209nocover"></script>
+  <script src="game.js?v=20261209nocover"></script>
 </body>
 </html>
