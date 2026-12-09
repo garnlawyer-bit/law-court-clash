@@ -587,13 +587,27 @@ const App = {
   renderedSkeetRoundKey: "",
   lastAlertedMyTurnKey: "",
 
+  // Host-only deck storage & 5-Layer Multiplayer Card Sync Trackers
+  hostDeckCards: [],
+  hostMissedCards: [],
+  clientAckMap: {},         // { clientId: { matchId, stateSeq, cardIndex, cardNo, cardTitle, ackedAt } }
+  hostHeartbeatTimer: null,
+  hostRetransmitTimer: null,
+  clientWatchdogTimer: null,
+  lastHostPacketAt: 0,
+  isReconnectingClient: false,
+  myClaimedSeatName: "",
+
   state: {
+    matchId: "",
+    stateSeq: 0,
     phase: "LOBBY", // SHUFFLE | TURN | OBJECTION | SKEET_SHOOT | FLASH_RUSH | GOLDEN_RUSH | VERDICT | SUMMARY
     deckId: "crim_part1",
     deckBadge: "ประมวลกฎหมายอาญา",
     deckTitle: "ภาค ๑ บทบัญญัติทั่วไป & ลหุโทษ",
-    cards: [],
+    totalCards: 0,
     cardIndex: 0,
+    activeCard: null,        // Authoritative single card object sent directly from Host (~1.5 KB)
     isGoldenCard: false,
     players: [],
     turnIndex: 0,
@@ -623,7 +637,18 @@ const App = {
   },
 
   claimedSeats: {},
-  myClientId: "client_" + Math.random().toString(36).slice(2, 9),
+  myClientId: (() => {
+    try {
+      if (typeof window.name === "string" && /^client_[a-z0-9]+$/.test(window.name)) {
+        return window.name;
+      }
+      const fresh = "client_" + Math.random().toString(36).slice(2, 10);
+      window.name = fresh;
+      return fresh;
+    } catch (e) {
+      return "client_" + Math.random().toString(36).slice(2, 10);
+    }
+  })(),
   timerInterval: null,
   botTimeouts: [],
 
@@ -890,8 +915,49 @@ const App = {
   },
 
   /* ========================================================================
-     NETWORKING (PEERJS + BROADCASTCHANNEL + LIVE TYPING PULSES)
+     NETWORKING (5-LAYER BULLETPROOF CARD SYNC: ~2.5KB PAYLOAD + ACK + HEARTBEAT)
      ======================================================================== */
+  getIceServers() {
+    return [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun1.l.google.com:19302" },
+      { urls: "stun:stun2.l.google.com:19302" },
+      { urls: "stun:stun.cloudflare.com:3478" }
+    ];
+  },
+
+  safeSendConn(conn, payload) {
+    if (!conn || !conn.open) return false;
+    try {
+      if (conn.dataChannel && conn.dataChannel.readyState && conn.dataChannel.readyState !== "open") {
+        return false;
+      }
+      conn.send(payload);
+      return true;
+    } catch (err) {
+      return false;
+    }
+  },
+
+  pruneDeadConnections() {
+    this.connections = (this.connections || []).filter((c) => {
+      if (!c || !c.open) return false;
+      if (c.dataChannel && c.dataChannel.readyState && c.dataChannel.readyState !== "open") {
+        return false;
+      }
+      return true;
+    });
+  },
+
+  buildSyncPacket() {
+    return {
+      type: "STATE_SYNC",
+      state: this.state,
+      serverNow: Date.now(),
+      claimedSeats: this.claimedSeats
+    };
+  },
+
   setupOnlineHostRoom() {
     if (!this.roomCode) {
       this.roomCode = String(Math.floor(1000 + Math.random() * 9000));
@@ -908,10 +974,7 @@ const App = {
 
     const peerConfig = {
       config: {
-        iceServers: [
-          { urls: "stun:stun.l.google.com:19302" },
-          { urls: "stun:stun1.l.google.com:19302" }
-        ]
+        iceServers: this.getIceServers()
       }
     };
 
@@ -927,20 +990,38 @@ const App = {
         this.peer.on("open", () => {
           badge.innerHTML = "🟢 ห้องออนไลน์พร้อมใช้งาน!";
         });
+        this.peer.on("disconnected", () => {
+          try {
+            if (this.peer && !this.peer.destroyed) this.peer.reconnect();
+          } catch (e) {}
+        });
         this.peer.on("connection", (conn) => {
-          this.connections.push(conn);
+          const removeConn = () => {
+            this.connections = this.connections.filter((x) => x !== conn);
+          };
           conn.on("open", () => {
+            this.pruneDeadConnections();
+            if (!this.connections.includes(conn)) {
+              this.connections.push(conn);
+            }
             this.syncLobbyToClients();
             if (this.state.phase !== "LOBBY") {
-              conn.send({
-                type: "STATE_SYNC",
-                state: this.state,
-                serverNow: Date.now(),
-                claimedSeats: this.claimedSeats
-              });
+              this.safeSendConn(conn, this.buildSyncPacket());
             }
           });
-          conn.on("data", (data) => this.handleNetworkMessage(data));
+          conn.on("data", (data) => {
+            if (data && data.clientId) {
+              conn._clientId = data.clientId;
+              // Prune any older ghost socket from the exact same clientId
+              this.connections = this.connections.filter(
+                (c) => c === conn || c._clientId !== data.clientId
+              );
+              if (!this.connections.includes(conn)) this.connections.push(conn);
+            }
+            this.handleNetworkMessage(data, conn);
+          });
+          conn.on("close", removeConn);
+          conn.on("error", removeConn);
         });
         this.peer.on("error", (err) => {
           if (err && err.type === "unavailable-id") {
@@ -958,7 +1039,28 @@ const App = {
       }
     };
     initHostPeer();
+    this.startHostSyncHeartbeatLoop();
     this.updateClaimedSeatsUI();
+  },
+
+  startHostSyncHeartbeatLoop() {
+    if (this.hostHeartbeatTimer) clearInterval(this.hostHeartbeatTimer);
+    this.hostHeartbeatTimer = setInterval(() => {
+      if (!this.isHost || this.lobbyMode !== "online" || this.state.phase === "LOBBY") return;
+      const card = this.getCurrentCard();
+      this.broadcastFromHost({
+        type: "SYNC_HEARTBEAT",
+        matchId: this.state.matchId,
+        stateSeq: this.state.stateSeq,
+        phase: this.state.phase,
+        cardIndex: this.state.cardIndex,
+        cardNo: card ? card.no : -1,
+        cardTitle: card ? card.title : "",
+        serverNow: Date.now(),
+        phaseEndsAt: this.state.phaseEndsAt
+      });
+      this.renderCardSyncStatusBadge();
+    }, 1200);
   },
 
   copyInviteLink() {
@@ -981,46 +1083,134 @@ const App = {
   },
 
   connectToRoom() {
-    const code = document.getElementById("joinCodeInput").value.trim().toUpperCase();
+    const code = (
+      document.getElementById("joinCodeInput").value.trim().toUpperCase() || this.roomCode
+    );
     if (!code) return;
     this.roomCode = code;
     this.isHost = false;
 
+    try {
+      const savedSeat = window.sessionStorage.getItem(
+        "lawcourt_seat_" + code + "_" + this.myClientId
+      );
+      if (savedSeat) this.myClaimedSeatName = savedSeat;
+    } catch (e) {}
+
     const statusArea = document.getElementById("joinStatusArea");
-    statusArea.style.display = "block";
-    statusArea.innerHTML = `<div style="color:var(--gold-300); font-size:0.86rem;">⏳ กำลังเชื่อมต่อไปยังห้อง <b>${this.escapeHtml(code)}</b>...</div>`;
+    if (statusArea && this.state.phase === "LOBBY") {
+      statusArea.style.display = "block";
+      statusArea.innerHTML = `<div style="color:var(--gold-300); font-size:0.86rem;">⏳ กำลังเชื่อมต่อไปยังห้อง <b>${this.escapeHtml(code)}</b>...</div>`;
+    }
 
     try {
       if (this.bc) this.bc.close();
       this.bc = new BroadcastChannel("lawcourt_room_" + code);
       this.bc.onmessage = (ev) => this.handleClientMessage(ev.data);
-      this.bc.postMessage({ type: "HELLO_JOIN", clientId: this.myClientId });
+      this.bc.postMessage({
+        type: "HELLO_JOIN",
+        clientId: this.myClientId,
+        reclaimSeat: this.myClaimedSeatName || ""
+      });
     } catch (e) {
       this.bc = null;
     }
 
+    this.establishClientPeerConnection(code);
+    this.startClientConnectionWatchdog();
+  },
+
+  establishClientPeerConnection(code) {
+    if (this.isHost || !code || this.isReconnectingClient) return;
     const startClientPeer = () => {
       if (!window.Peer) {
         setTimeout(startClientPeer, 300);
         return;
       }
-      if (this.peer) this.peer.destroy();
+      this.isReconnectingClient = true;
+      try {
+        if (this.peer) this.peer.destroy();
+      } catch (e) {}
+
       this.peer = new window.Peer({
         config: {
-          iceServers: [
-            { urls: "stun:stun.l.google.com:19302" },
-            { urls: "stun:stun1.l.google.com:19302" }
-          ]
+          iceServers: this.getIceServers()
         }
       });
+
+      const clearReconnecting = () => {
+        this.isReconnectingClient = false;
+      };
+
       this.peer.on("open", () => {
-        const conn = this.peer.connect("lawcourt-th-" + code, { reliable: true });
+        clearReconnecting();
+        const conn = this.peer.connect("lawcourt-th-" + code, {
+          reliable: true,
+          serialization: "json"
+        });
         this.hostConn = conn;
-        conn.on("open", () => conn.send({ type: "HELLO_JOIN", clientId: this.myClientId }));
+        conn.on("open", () => {
+          this.lastHostPacketAt = Date.now();
+          this.safeSendConn(conn, {
+            type: "HELLO_JOIN",
+            clientId: this.myClientId,
+            reclaimSeat: this.myClaimedSeatName || ""
+          });
+        });
         conn.on("data", (data) => this.handleClientMessage(data));
+        conn.on("close", () => {
+          this.renderCardSyncStatusBadge(false);
+        });
+        conn.on("error", () => {
+          this.renderCardSyncStatusBadge(false);
+        });
+      });
+
+      this.peer.on("error", () => {
+        clearReconnecting();
       });
     };
     startClientPeer();
+  },
+
+  startClientConnectionWatchdog() {
+    if (this.clientWatchdogTimer) clearInterval(this.clientWatchdogTimer);
+    this.clientWatchdogTimer = setInterval(() => {
+      if (this.isHost || !this.roomCode) return;
+      const now = Date.now();
+      const peerDead =
+        !this.hostConn ||
+        !this.hostConn.open ||
+        (this.hostConn.dataChannel &&
+          this.hostConn.dataChannel.readyState &&
+          this.hostConn.dataChannel.readyState !== "open");
+      const silenceMs = this.lastHostPacketAt ? now - this.lastHostPacketAt : 99999;
+
+      // If WebRTC channel closed or no heartbeat received for >4.2s during match, auto-heal!
+      if ((peerDead && silenceMs > 3200) || (this.state.phase !== "LOBBY" && silenceMs > 4200)) {
+        if (this.bc) {
+          try {
+            this.bc.postMessage({ type: "REQUEST_SYNC", clientId: this.myClientId });
+          } catch (e) {}
+        }
+        if (peerDead || silenceMs > 5200) {
+          this.establishClientPeerConnection(this.roomCode);
+        }
+      }
+    }, 2200);
+  },
+
+  requestManualSync() {
+    if (this.isHost) {
+      this.broadcastState();
+      this.showToast("🔄 ส่งซิงก์ไพ่ล่าสุดให้ผู้เล่นทุกคนแล้ว!");
+      return;
+    }
+    this.sendToHost({ type: "REQUEST_SYNC", clientId: this.myClientId });
+    if (!this.hostConn || !this.hostConn.open) {
+      this.establishClientPeerConnection(this.roomCode);
+    }
+    this.showToast("🔄 กำลังดึงไพ่ล่าสุดจากหัวหน้าห้อง...");
   },
 
   sendToHost(payload) {
@@ -1029,15 +1219,24 @@ const App = {
       this.handleNetworkMessage(payload);
       return;
     }
-    if (this.hostConn && this.hostConn.open) this.hostConn.send(payload);
-    if (this.bc) this.bc.postMessage(payload);
+    this.safeSendConn(this.hostConn, payload);
+    if (this.bc) {
+      try {
+        this.bc.postMessage(payload);
+      } catch (e) {}
+    }
   },
 
   broadcastFromHost(payload) {
-    if (this.bc) this.bc.postMessage(payload);
-    this.connections.forEach((c) => {
-      if (c && c.open) c.send(payload);
-    });
+    if (this.bc) {
+      try {
+        this.bc.postMessage(payload);
+      } catch (e) {}
+    }
+    this.pruneDeadConnections();
+    for (let i = 0; i < this.connections.length; i++) {
+      this.safeSendConn(this.connections[i], payload);
+    }
   },
 
   syncLobbyToClients() {
@@ -1062,17 +1261,43 @@ const App = {
     el.innerHTML = `ผู้เข้าประจำที่นั่ง: ${items.join(" ")}`;
   },
 
-  handleNetworkMessage(msg) {
+  handleNetworkMessage(msg, senderConn = null) {
     if (!this.isHost || !msg) return;
     if (msg.type === "HELLO_JOIN") {
+      if (msg.reclaimSeat && this.rosterNames.includes(msg.reclaimSeat)) {
+        const curOwner = this.claimedSeats[msg.reclaimSeat];
+        if (!curOwner || curOwner === msg.clientId) {
+          this.claimedSeats[msg.reclaimSeat] = msg.clientId;
+          this.state.players.forEach((p) => {
+            if (p.name === msg.reclaimSeat) p.claimedBy = msg.clientId;
+          });
+        }
+      }
       this.syncLobbyToClients();
       if (this.state.phase !== "LOBBY") {
-        this.broadcastFromHost({
-          type: "STATE_SYNC",
-          state: this.state,
-          serverNow: Date.now(),
-          claimedSeats: this.claimedSeats
-        });
+        const pkt = this.buildSyncPacket();
+        if (senderConn) this.safeSendConn(senderConn, pkt);
+        else this.broadcastFromHost(pkt);
+      }
+    } else if (msg.type === "REQUEST_SYNC") {
+      if (this.state.phase !== "LOBBY") {
+        const pkt = this.buildSyncPacket();
+        if (senderConn) this.safeSendConn(senderConn, pkt);
+        else this.broadcastFromHost(pkt);
+      } else {
+        this.syncLobbyToClients();
+      }
+    } else if (msg.type === "ACK_SYNC") {
+      if (msg.clientId) {
+        this.clientAckMap[msg.clientId] = {
+          matchId: msg.matchId,
+          stateSeq: msg.stateSeq,
+          cardIndex: msg.cardIndex,
+          cardNo: msg.cardNo,
+          cardTitle: msg.cardTitle,
+          ackedAt: Date.now()
+        };
+        this.renderCardSyncStatusBadge();
       }
     } else if (msg.type === "CLAIM_SEAT") {
       Object.keys(this.claimedSeats).forEach((k) => {
@@ -1104,6 +1329,8 @@ const App = {
 
   handleClientMessage(msg) {
     if (this.isHost || !msg) return;
+    this.lastHostPacketAt = Date.now();
+
     if (msg.type === "LOBBY_ROSTER") {
       this.rosterNames = msg.rosterNames;
       this.claimedSeats = msg.claimedSeats || {};
@@ -1114,9 +1341,56 @@ const App = {
       this.applyLocalTypingPulse(msg.playerId);
     } else if (msg.type === "LOCKED_IN") {
       SoundFX.metallicLatch(msg.lockOrder || 1);
+    } else if (msg.type === "SYNC_HEARTBEAT") {
+      // ตรวจสอบทั้งข้อมูลในหน่วยความจำ และข้อความชื่อมาตราที่แสดงอยู่บนหน้าไพ่จริง (#cardSectionTitle)!
+      const s = this.state;
+      const curCard = this.getCurrentCard();
+      const domTitle = document.getElementById("cardSectionTitle")?.textContent || "";
+      const domMismatch =
+        msg.phase !== "LOBBY" &&
+        msg.phase !== "SHUFFLE" &&
+        msg.phase !== "SUMMARY" &&
+        Boolean(msg.cardTitle) &&
+        domTitle !== msg.cardTitle;
+
+      const stateMismatch =
+        msg.matchId !== s.matchId ||
+        msg.stateSeq !== s.stateSeq ||
+        msg.phase !== s.phase ||
+        msg.cardIndex !== s.cardIndex ||
+        !curCard ||
+        curCard.no !== msg.cardNo ||
+        curCard.title !== msg.cardTitle;
+
+      if (stateMismatch || domMismatch) {
+        this.renderCardSyncStatusBadge(false);
+        this.sendToHost({ type: "REQUEST_SYNC", clientId: this.myClientId });
+      } else {
+        // Sync clock offset smoothly on every heartbeat too
+        if (msg.serverNow) {
+          this.hostClockOffsetMs = msg.serverNow - Date.now();
+        }
+        this.renderCardSyncStatusBadge(true);
+      }
     } else if (msg.type === "STATE_SYNC") {
-      const prevPhase = this.state.phase;
       const incoming = msg.state;
+      if (!incoming) return;
+
+      // ป้องกันแพ็กเก็ตเก่ามาถึงช้ากว่าแพ็กเก็ตใหม่ในแมตช์เดียวกัน (Out-of-order guard)
+      if (
+        incoming.matchId &&
+        incoming.matchId === this.state.matchId &&
+        incoming.stateSeq &&
+        this.state.stateSeq &&
+        incoming.stateSeq < this.state.stateSeq &&
+        incoming.phase !== "LOBBY"
+      ) {
+        return;
+      }
+
+      const prevPhase = this.state.phase;
+      const prevCardNo = this.state.activeCard ? this.state.activeCard.no : -1;
+
       if (msg.serverNow) {
         this.hostClockOffsetMs = msg.serverNow - Date.now();
         if (incoming.phaseEndsAt > 0) {
@@ -1126,19 +1400,45 @@ const App = {
       }
       this.state = incoming;
       if (msg.claimedSeats) this.claimedSeats = msg.claimedSeats;
-      const mine = this.state.players.find((p) => p.claimedBy === this.myClientId);
+      const mine =
+        this.state.players.find((p) => p.claimedBy === this.myClientId) ||
+        (this.myClaimedSeatName
+          ? this.state.players.find((p) => p.name === this.myClaimedSeatName)
+          : null);
       if (mine) this.myPlayerId = mine.id;
 
-      if (this.state.phase === "SUMMARY") {
+      // ส่ง ACK ยืนยันกลับไปหา Host ทันทีว่าเครื่องนี้แสดงไพ่ใบเดียวกันเป๊ะแล้ว!
+      this.sendToHost({
+        type: "ACK_SYNC",
+        clientId: this.myClientId,
+        matchId: this.state.matchId,
+        stateSeq: this.state.stateSeq,
+        cardIndex: this.state.cardIndex,
+        cardNo: this.state.activeCard ? this.state.activeCard.no : -1,
+        cardTitle: this.state.activeCard ? this.state.activeCard.title : ""
+      });
+
+      if (this.state.phase === "LOBBY") {
+        this.stopSkeetLoop();
+        this.hideYourTurnAlerts();
+        if (this.timerInterval) clearInterval(this.timerInterval);
+        this.switchView("viewLobby");
+        this.renderJoinSeatPicker();
+      } else if (this.state.phase === "SUMMARY") {
+        this.stopSkeetLoop();
+        this.hideYourTurnAlerts();
         this.switchView("viewSummary");
         this.renderSummaryView();
-      } else if (this.state.phase !== "LOBBY") {
+      } else {
         this.switchView("viewArena");
-        if (prevPhase !== this.state.phase) {
+        const cardChanged =
+          this.state.activeCard && this.state.activeCard.no !== prevCardNo;
+        if (prevPhase !== this.state.phase || cardChanged) {
           if (this.state.phase === "TURN") SoundFX.cardFlip();
           if (this.state.phase === "GOLDEN_RUSH") SoundFX.goldenFanfare();
         }
         this.renderArena(prevPhase !== "VERDICT" && this.state.phase === "VERDICT");
+        this.renderCardSyncStatusBadge(true);
         this.startClientTimerLoop();
       }
     }
@@ -1171,17 +1471,86 @@ const App = {
   },
 
   claimSeat(name) {
+    this.myClaimedSeatName = name;
+    try {
+      if (this.roomCode) {
+        window.sessionStorage.setItem(
+          "lawcourt_seat_" + this.roomCode + "_" + this.myClientId,
+          name
+        );
+      }
+    } catch (e) {}
     this.sendToHost({ type: "CLAIM_SEAT", name });
   },
 
   broadcastState() {
     if (!this.isHost) return;
-    this.broadcastFromHost({
-      type: "STATE_SYNC",
-      state: this.state,
-      serverNow: Date.now(),
-      claimedSeats: this.claimedSeats
-    });
+    if (this.hostDeckCards && this.hostDeckCards.length > 0) {
+      const idx = Math.min(this.state.cardIndex, this.hostDeckCards.length - 1);
+      this.state.activeCard = this.hostDeckCards[Math.max(0, idx)] || null;
+      this.state.totalCards = this.hostDeckCards.length;
+    }
+    this.state.stateSeq = (this.state.stateSeq || 0) + 1;
+    const pkt = this.buildSyncPacket();
+    this.broadcastFromHost(pkt);
+    this.renderCardSyncStatusBadge();
+
+    // Fast 380ms Retransmit: หากมีเครื่องลูกข่ายคนไหนยังไม่ได้ส่ง ACK ไพ่ใบล่าสุดกลับมายืนยัน ให้ส่งซ้ำเฉพาะเครื่องนั้นทันที!
+    clearTimeout(this.hostRetransmitTimer);
+    if (this.lobbyMode === "online" && this.state.phase !== "LOBBY") {
+      const expectedSeq = this.state.stateSeq;
+      const expectedCardNo = this.state.activeCard ? this.state.activeCard.no : -1;
+      this.hostRetransmitTimer = setTimeout(() => {
+        if (!this.isHost || this.state.stateSeq !== expectedSeq) return;
+        this.pruneDeadConnections();
+        const freshPkt = this.buildSyncPacket();
+        this.connections.forEach((conn) => {
+          const cid = conn._clientId;
+          const ack = cid ? this.clientAckMap[cid] : null;
+          if (!ack || ack.stateSeq < expectedSeq || ack.cardNo !== expectedCardNo) {
+            this.safeSendConn(conn, freshPkt);
+          }
+        });
+      }, 380);
+    }
+  },
+
+  renderCardSyncStatusBadge(clientSyncedOk = true) {
+    const el = document.getElementById("cardSyncStatusBadge");
+    if (!el) return;
+    if (this.isHost && this.lobbyMode !== "online") {
+      el.style.display = "none";
+      return;
+    }
+    el.style.display = "flex";
+    const curCard = this.getCurrentCard();
+    const curNo = curCard ? curCard.no : -1;
+
+    if (this.isHost) {
+      const remoteSeats = (this.state.players || []).filter(
+        (p) => !p.isBot && p.claimedBy && p.claimedBy !== this.myClientId
+      );
+      const totalScreens = remoteSeats.length + 1;
+      let syncedScreens = 1; // Host itself
+      remoteSeats.forEach((p) => {
+        const ack = this.clientAckMap[p.claimedBy];
+        if (ack && ack.matchId === this.state.matchId && ack.cardNo === curNo) {
+          syncedScreens += 1;
+        }
+      });
+      const allGood = syncedScreens >= totalScreens;
+      el.style.color = allGood ? "#6ee7b7" : "#fde047";
+      el.innerHTML = `
+        <span>${allGood ? "🟢" : "🟡"} ซิงก์ไพ่ตรงกัน ${syncedScreens}/${totalScreens} จอ</span>
+        <button type="button" onclick="App.requestManualSync()" style="background:rgba(212,175,55,0.16);border:1px solid rgba(212,175,55,0.4);color:#fbe69c;border-radius:5px;padding:1px 6px;font-size:0.66rem;cursor:pointer;font-family:inherit;">🔄 ส่งซิงก์</button>
+      `;
+    } else {
+      el.style.color = clientSyncedOk ? "#6ee7b7" : "#fde047";
+      el.innerHTML = `
+        <span>${clientSyncedOk ? "🟢 ไพ่ตรงกับห้องแล้ว" : "🟡 กำลังซิงก์ไพ่ล่าสุด..."}</span>
+        <button type="button" onclick="App.requestManualSync()" style="background:rgba(212,175,55,0.16);border:1px solid rgba(212,175,55,0.4);color:#fbe69c;border-radius:5px;padding:1px 6px;font-size:0.66rem;cursor:pointer;font-family:inherit;">🔄 ซิงก์</button>
+      `;
+    }
   },
 
   emitRoomFx(fxPayload) {
@@ -1393,13 +1762,20 @@ const App = {
     this.myPlayerId = me.id;
 
     const now = Date.now();
+    this.hostDeckCards = pool;
+    this.hostMissedCards = [];
+    this.clientAckMap = {};
+
     this.state = {
+      matchId: "m_" + now,
+      stateSeq: 0,
       phase: "SHUFFLE",
       deckId: deckMeta.id,
       deckBadge: deckMeta.lawBadge,
       deckTitle: deckMeta.title,
-      cards: pool,
+      totalCards: pool.length,
       cardIndex: 0,
+      activeCard: pool[0] || null,
       isGoldenCard: false,
       players,
       turnIndex: 0,
@@ -1552,10 +1928,14 @@ const App = {
     this.clearBotTimers();
     document.getElementById("comboCounterOverlay").innerHTML = "";
 
-    if (this.state.cardIndex >= this.state.cards.length) {
+    const totalDeckLen = this.hostDeckCards ? this.hostDeckCards.length : this.state.totalCards;
+    if (this.state.cardIndex >= totalDeckLen) {
       this.finishMatch();
       return;
     }
+
+    this.state.activeCard = this.hostDeckCards[this.state.cardIndex] || null;
+    this.state.totalCards = totalDeckLen;
 
     const humanCardNum = this.state.cardIndex + 1;
     const isGolden = humanCardNum % 8 === 0;
@@ -1702,7 +2082,11 @@ const App = {
   },
 
   getCurrentCard() {
-    return this.state.cards[this.state.cardIndex] || window.LAW_CARDS[0];
+    return (
+      this.state.activeCard ||
+      (this.hostDeckCards && this.hostDeckCards[this.state.cardIndex]) ||
+      window.LAW_CARDS[0]
+    );
   },
 
   getCurrentTurnPlayer() {
@@ -2787,8 +3171,9 @@ const App = {
   },
 
   recordMissedCard(card) {
-    if (!this.state.missedCards.some((c) => c.no === card.no)) {
-      this.state.missedCards.push(card);
+    if (!card) return;
+    if (!this.hostMissedCards.some((c) => c.no === card.no)) {
+      this.hostMissedCards.push(card);
     }
   },
 
@@ -2800,6 +3185,7 @@ const App = {
     this.clearBotTimers();
     if (this.timerInterval) clearInterval(this.timerInterval);
     this.state.phase = "SUMMARY";
+    this.state.missedCards = this.hostMissedCards;
     SoundFX.goldenFanfare();
     this.broadcastState();
     this.switchView("viewSummary");
@@ -2979,7 +3365,11 @@ const App = {
     this.state.phase = "LOBBY";
     document.getElementById("tensionVignette").classList.remove("active", "final-3s");
     document.getElementById("comboCounterOverlay").innerHTML = "";
-    if (keepNames) this.renderRosterChips();
+    if (this.isHost && this.lobbyMode === "online") {
+      this.broadcastState();
+      this.syncLobbyToClients();
+    }
+    if (keepNames && this.isHost) this.renderRosterChips();
     this.switchView("viewLobby");
   },
 
@@ -3082,10 +3472,12 @@ const App = {
     document.getElementById("arenaDeckBadge").textContent = s.deckBadge;
     document.getElementById("arenaDeckTitle").textContent = s.deckTitle;
     document.getElementById("viewerIdentityBadge").textContent = me ? `🪑 ที่นั่งคุณ: ${me.name}` : "";
-    const curNum = Math.min(s.cardIndex + 1, s.cards.length);
-    document.getElementById("cardCounterText").textContent = `ไพ่ใบที่ ${curNum} / ${s.cards.length}`;
+    this.renderCardSyncStatusBadge(true);
+    const totalCards = Math.max(1, s.totalCards || (this.hostDeckCards ? this.hostDeckCards.length : 1));
+    const curNum = Math.min(s.cardIndex + 1, totalCards);
+    document.getElementById("cardCounterText").textContent = `ไพ่ใบที่ ${curNum} / ${totalCards}`;
     document.getElementById("cardProgressBar").style.width =
-      ((curNum / Math.max(1, s.cards.length)) * 100).toFixed(1) + "%";
+      ((curNum / totalCards) * 100).toFixed(1) + "%";
 
     // Render Vertical Player Queue + Iron Lock Stamps + 3 Tactical Perk Icons on Own Row
     const bench = document.getElementById("playersBench");
@@ -3526,7 +3918,8 @@ const App = {
         `;
       }
 
-      const isLastCard = s.cardIndex + 1 >= s.cards.length;
+      const totalCards = Math.max(1, s.totalCards || (this.hostDeckCards ? this.hostDeckCards.length : 1));
+      const isLastCard = s.cardIndex + 1 >= totalCards;
 
       box.innerHTML = `
         <div class="verdict-banner ${v.type}">
@@ -3573,8 +3966,12 @@ const App = {
      ======================================================================== */
   renderSummaryView() {
     const sorted = [...this.state.players].sort((a, b) => b.score - a.score);
+    const totalCards = Math.max(
+      1,
+      this.state.totalCards || (this.hostDeckCards ? this.hostDeckCards.length : 1)
+    );
     document.getElementById("summarySubtitle").textContent =
-      `${this.state.deckBadge} • ${this.state.deckTitle} (เล่นครบ ${this.state.cards.length} ใบ)`;
+      `${this.state.deckBadge} • ${this.state.deckTitle} (เล่นครบ ${totalCards} ใบ)`;
 
     const medals = ["🥇 ชนะเลิศอันดับ 1", "🥈 รองอันดับ 1", "🥉 รองอันดับ 2"];
     document.getElementById("podiumGrid").innerHTML = sorted
