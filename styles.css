@@ -1796,3 +1796,192 @@ body.shake-250 {
   80%  { opacity: 1; transform: translate(-50%, -72%) scale(1); }
   100% { opacity: 0; transform: translate(-50%, -90%) scale(0.95); }
 }
+
+
+/* ==========================================================================
+   UNMISTAKABLE "YOUR TURN" BLINKING ALERT SYSTEM (100vh, pointer-events: none)
+   ========================================================================== */
+
+.your-turn-spotlight {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 44;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.your-turn-spotlight.active {
+  opacity: 1;
+  box-shadow:
+    inset 0 0 0 4px rgba(52, 211, 153, 0.9),
+    inset 0 0 70px rgba(250, 204, 21, 0.36);
+  animation: yourTurnFramePulse 0.85s ease-in-out infinite alternate;
+}
+
+@keyframes yourTurnFramePulse {
+  from {
+    box-shadow:
+      inset 0 0 0 3px rgba(52, 211, 153, 0.65),
+      inset 0 0 45px rgba(16, 185, 129, 0.25);
+  }
+  to {
+    box-shadow:
+      inset 0 0 0 6px rgba(250, 204, 21, 0.98),
+      inset 0 0 95px rgba(250, 204, 21, 0.52);
+  }
+}
+
+.your-turn-top-beacon {
+  position: absolute;
+  top: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 28px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #059669 0%, #f59e0b 52%, #dc2626 100%);
+  border: 3px solid #fef08a;
+  color: #ffffff;
+  font-size: clamp(1.18rem, 2.05vw, 1.65rem);
+  font-weight: 900;
+  letter-spacing: 0.8px;
+  white-space: nowrap;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.75),
+    0 0 32px rgba(250, 204, 21, 0.85);
+  animation: yourTurnBeaconBlink 0.52s ease-in-out infinite alternate;
+}
+
+@keyframes yourTurnBeaconBlink {
+  0% {
+    transform: translateX(-50%) scale(0.97);
+    filter: brightness(0.96);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7), 0 0 16px rgba(52, 211, 153, 0.65);
+  }
+  100% {
+    transform: translateX(-50%) scale(1.06);
+    filter: brightness(1.18);
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.85), 0 0 42px rgba(254, 240, 138, 1);
+  }
+}
+
+/* ป้ายใหญ่เด้งเตือนกลางจอ 1.15 วิ ทันทีที่ตัดเข้าตาของคุณ (พิมพ์ทะลุได้ทันที ไม่ขวางเมาส์/คีย์บอร์ด) */
+.your-turn-center-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 62;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+}
+
+.your-turn-center-splash.pop {
+  opacity: 1;
+}
+
+.your-turn-splash-card {
+  padding: 18px 42px;
+  border-radius: 22px;
+  background: linear-gradient(135deg, rgba(6, 95, 70, 0.96), rgba(180, 83, 9, 0.96));
+  border: 3.5px solid #fef08a;
+  text-align: center;
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.88),
+    0 0 55px rgba(250, 204, 21, 0.85);
+  animation: yourTurnSplashAnim 1.18s cubic-bezier(0.18, 0.89, 0.32, 1.28) forwards;
+}
+
+@keyframes yourTurnSplashAnim {
+  0%   { opacity: 0; transform: scale(0.45) rotate(-3deg); }
+  20%  { opacity: 1; transform: scale(1.1) rotate(0deg); }
+  40%  { opacity: 1; transform: scale(0.98); }
+  62%  { opacity: 1; transform: scale(1.05); }
+  82%  { opacity: 0.95; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.15) translateY(-24px); }
+}
+
+.your-turn-splash-main {
+  font-size: clamp(2.1rem, 4.4vw, 3.4rem);
+  font-weight: 900;
+  color: #fef08a;
+  text-shadow: 0 4px 12px rgba(0, 0, 0, 0.85);
+  line-height: 1.15;
+}
+
+.your-turn-splash-sub {
+  font-size: clamp(1rem, 1.6vw, 1.28rem);
+  font-weight: 800;
+  color: #ffffff;
+  margin-top: 4px;
+}
+
+/* ไฮไลต์กล่องพิมพ์คำตอบ & ป้ายกะพริบในช่องควบคุมฝั่งขวาเมื่อเป็นตาตัวเอง */
+.action-box.my-turn-console {
+  border: 2.5px solid #34d399 !important;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.24), transparent 68%),
+    linear-gradient(170deg, rgba(16, 38, 54, 0.96), rgba(34, 22, 10, 0.97)) !important;
+  box-shadow:
+    0 0 32px rgba(52, 211, 153, 0.38),
+    0 14px 36px rgba(0, 0, 0, 0.65) !important;
+}
+
+.my-turn-inline-banner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0 auto 6px;
+  padding: 5px 20px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #dc2626, #d97706, #059669);
+  border: 2px solid #fef08a;
+  color: #ffffff;
+  font-size: clamp(1.12rem, 1.75vw, 1.42rem);
+  font-weight: 900;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+  animation: inlineTurnBlink 0.55s ease-in-out infinite alternate;
+}
+
+@keyframes inlineTurnBlink {
+  from { transform: scale(0.98); box-shadow: 0 0 10px rgba(250, 204, 21, 0.45); }
+  to   { transform: scale(1.04); box-shadow: 0 0 26px rgba(254, 240, 138, 0.95); }
+}
+
+.section-number-input.my-turn-input-glow {
+  border-color: #34d399;
+  animation: myTurnInputPulse 0.75s ease-in-out infinite alternate;
+}
+
+@keyframes myTurnInputPulse {
+  from { border-color: #34d399; box-shadow: 0 0 12px rgba(52, 211, 153, 0.45); }
+  to   { border-color: #fef08a; box-shadow: 0 0 26px rgba(250, 204, 21, 0.8); }
+}
+
+.seat-card.my-active-seat {
+  border: 2px solid #34d399 !important;
+  box-shadow: 0 0 20px rgba(52, 211, 153, 0.55) !important;
+}
+
+.turn-pill.mine-blink {
+  background: linear-gradient(90deg, #059669, #d97706) !important;
+  color: #fff !important;
+  border: 1px solid #fef08a !important;
+  font-weight: 900 !important;
+  animation: inlineTurnBlink 0.55s ease-in-out infinite alternate;
+}
+
+.other-turn-waiting-badge {
+  display: inline-block;
+  padding: 5px 16px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  color: #93c5fd;
+  font-size: 0.88rem;
+  font-weight: 700;
+  margin-bottom: 8px;
+}

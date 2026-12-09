@@ -217,6 +217,17 @@ const SoundFX = {
     this.playTone(720, "square", 0.035, 0.1, 0, 320);
   },
 
+  // เสียงระฆังเตือนชัดเจนเฉพาะเครื่องเจ้าของคิว ("ถึงตาคุณแล้ว!!")
+  yourTurnAlert() {
+    if (!this.enabled) return;
+    this.init();
+    if (!this.ctx) return;
+    this.playTone(587.33, "triangle", 0.13, 0.24, 0);      // D5
+    this.playTone(880.0, "triangle", 0.14, 0.26, 0.11);    // A5
+    this.playTone(1174.66, "sine", 0.34, 0.3, 0.22);       // D6
+    this.playTone(1760.0, "triangle", 0.22, 0.16, 0.24);   // Harmonic sparkle
+  },
+
   cardFlip() {
     this.playTone(300, "sine", 0.11, 0.13, 0, 600);
   },
@@ -574,6 +585,7 @@ const App = {
   skeetAfterimageTimeout: null,
   myJammedUntilServer: 0,
   renderedSkeetRoundKey: "",
+  lastAlertedMyTurnKey: "",
 
   state: {
     phase: "LOBBY", // SHUFFLE | TURN | OBJECTION | SKEET_SHOOT | FLASH_RUSH | GOLDEN_RUSH | VERDICT | SUMMARY
@@ -729,7 +741,7 @@ const App = {
       const count = found ? window.LAW_CARDS.filter((c) => c.deckId === found.id).length : 0;
       document.getElementById("deckDescText").textContent = found ? found.description : "";
       const badge = document.getElementById("deckTotalCardsBadge");
-      if (badge) badge.textContent = `🂡 เล่นครบทั้งหมด ${count} ใบ`;
+      if (badge) badge.textContent = `🃏 เล่นครบทั้งหมด ${count} ใบ`;
     };
 
     sel.onchange = updateDesc;
@@ -2479,7 +2491,7 @@ const App = {
 
     const card = this.getCurrentCard();
     overlay.classList.add("open");
-    document.getElementById("skeetPromptTitle").textContent = `🂡 "${card.title}" (${card.law})`;
+    document.getElementById("skeetPromptTitle").textContent = `🃏 "${card.title}" (${card.law})`;
 
     const roundKey = `${s.cardIndex}_${s.skeetTargets[0].startAt}`;
     const layer = document.getElementById("skeetTargetsLayer");
@@ -2776,6 +2788,7 @@ const App = {
   finishMatch() {
     clearTimeout(this.skeetAfterimageTimeout);
     this.stopSkeetLoop();
+    this.hideYourTurnAlerts();
     this.clearBotTimers();
     if (this.timerInterval) clearInterval(this.timerInterval);
     this.state.phase = "SUMMARY";
@@ -2951,6 +2964,7 @@ const App = {
   backToLobby(keepNames = true) {
     clearTimeout(this.skeetAfterimageTimeout);
     this.stopSkeetLoop();
+    this.hideYourTurnAlerts();
     this.clearBotTimers();
     if (this.timerInterval) clearInterval(this.timerInterval);
     this.state.phase = "LOBBY";
@@ -3116,7 +3130,7 @@ const App = {
         }
 
         return `
-        <div class="seat-card ${isCurrentTurn ? "active-turn" : ""} ${isOnFire ? "on-fire" : ""}" data-seat-id="${p.id}">
+        <div class="seat-card ${isCurrentTurn ? "active-turn" : ""} ${isCurrentTurn && isMe ? "my-active-seat" : ""} ${isOnFire ? "on-fire" : ""}" data-seat-id="${p.id}">
           <div class="seat-top">
             <span class="seat-order-badge">คิว ${idx + 1}${isMe ? " • คุณ" : ""}</span>
             <span id="seatScore_${p.id}" class="seat-score">${shownScore} <small style="font-size:0.68rem; font-weight:500;">แต้ม</small></span>
@@ -3128,7 +3142,13 @@ const App = {
           ${
             isCurrentTurn || isOnFire || objInfo || lockSub
               ? `<div class="seat-badges">
-                  ${isCurrentTurn ? `<span class="turn-pill">กำลังจั่วไพ่ตอบ</span>` : ""}
+                  ${
+                    isCurrentTurn
+                      ? isMe
+                        ? `<span class="turn-pill mine-blink">👉 ถึงตาคุณแล้ว!</span>`
+                        : `<span class="turn-pill">กำลังจั่วไพ่ตอบ</span>`
+                      : ""
+                  }
                   ${isOnFire ? `<span class="bounty-pill">🔥 ค่าหัว +80 (${p.streak} ติด)</span>` : ""}
                   ${objInfo && !lockSub ? `<span class="objected-pill">🔨 คัดค้าน (${(objInfo.objElapsedMs / 1000).toFixed(2)}s)</span>` : ""}
                   ${lockSub ? `<span class="iron-lock-stamp">ล็อกคำตอบ #${lockSub.lockOrder} ⚡</span>` : ""}
@@ -3200,8 +3220,12 @@ const App = {
     }
 
     const phaseLabel = document.getElementById("phaseLabelText");
-    if (s.phase === "TURN") phaseLabel.textContent = `🎙️ คิวของ "${turnPlayer.name}"`;
-    else if (s.phase === "OBJECTION") phaseLabel.textContent = `🚨 เปิดให้กด "คัดค้าน!!" (5.0s)`;
+    const isMyActiveTurn = s.phase === "TURN" && turnPlayer && turnPlayer.id === this.myPlayerId;
+    if (s.phase === "TURN") {
+      phaseLabel.textContent = isMyActiveTurn
+        ? `🚨 ถึงตาคุณแล้ว!! (${turnPlayer.name})`
+        : `⏳ รอคิวของ "${turnPlayer.name}"`;
+    } else if (s.phase === "OBJECTION") phaseLabel.textContent = `🚨 เปิดให้กด "คัดค้าน!!" (5.0s)`;
     else if (s.phase === "SKEET_SHOOT") phaseLabel.textContent = `🎯 ดวลยิงเป้าบิน 5 มาตรา! (4.5s)`;
     else if (s.phase === "FLASH_RUSH") phaseLabel.textContent = `⚖️ ศาลสั่งเพิกถอนเอง! FLASH RUSH (4.0s)`;
     else if (s.phase === "GOLDEN_RUSH") phaseLabel.textContent = `✨ ไพ่ทอง! ชิงพิมพ์แข่งกันทุกคน!`;
@@ -3210,13 +3234,59 @@ const App = {
       document.getElementById("timerStrip").style.display = "none";
     }
 
+    this.syncYourTurnAlerts(isMyActiveTurn, turnPlayer, card);
     this.syncSkeetOverlayDOM();
     this.renderActionBox(card, turnPlayer);
+  },
+
+  syncYourTurnAlerts(isMyActiveTurn, turnPlayer, card) {
+    const spotlight = document.getElementById("yourTurnSpotlight");
+    if (spotlight) {
+      spotlight.classList.toggle("active", Boolean(isMyActiveTurn));
+    }
+
+    if (!isMyActiveTurn) return;
+
+    const s = this.state;
+    const turnKey = `${s.cardIndex}_${s.turnIndex}_${s.phaseStartedAt}`;
+    if (this.lastAlertedMyTurnKey === turnKey) return;
+    this.lastAlertedMyTurnKey = turnKey;
+
+    SoundFX.yourTurnAlert();
+
+    const splash = document.getElementById("yourTurnCenterSplash");
+    if (splash) {
+      splash.innerHTML = `
+        <div class="your-turn-splash-card">
+          <div class="your-turn-splash-main">🚨 ถึงตาคุณแล้ว!! 🚨</div>
+          <div class="your-turn-splash-sub">🎙️ ${this.escapeHtml(turnPlayer.name)} • พิมพ์เลขมาตรา "${this.escapeHtml(card.title)}" เลย!</div>
+        </div>
+      `;
+      splash.classList.add("pop");
+      clearTimeout(this._yourTurnSplashTimer);
+      this._yourTurnSplashTimer = setTimeout(() => {
+        splash.classList.remove("pop");
+        splash.innerHTML = "";
+      }, 1220);
+    }
+  },
+
+  hideYourTurnAlerts() {
+    this.lastAlertedMyTurnKey = "";
+    const spotlight = document.getElementById("yourTurnSpotlight");
+    if (spotlight) spotlight.classList.remove("active");
+    const splash = document.getElementById("yourTurnCenterSplash");
+    if (splash) {
+      splash.classList.remove("pop");
+      splash.innerHTML = "";
+    }
   },
 
   renderActionBox(card, turnPlayer) {
     const box = document.getElementById("actionBox");
     const s = this.state;
+    const isMyActiveTurn = s.phase === "TURN" && turnPlayer && turnPlayer.id === this.myPlayerId;
+    box.classList.toggle("my-turn-console", Boolean(isMyActiveTurn));
 
     if (s.phase === "SHUFFLE") {
       box.innerHTML = `
@@ -3238,22 +3308,25 @@ const App = {
           : "";
 
         box.innerHTML = `
-          <div style="font-size:1.05rem; color:var(--gold-300); font-weight:700;">
-            🎙️ ตาของคุณ! พิมพ์เลขมาตราของไพ่ <u style="color:#fff">"${this.escapeHtml(card.title)}"</u>${doubleBanner}
+          <div class="my-turn-inline-banner">
+            <span>🚨 ถึงตาคุณแล้ว!! พิมพ์เลขมาตราเลย! 🚨</span>
+          </div>
+          <div style="font-size:1.02rem; color:var(--gold-300); font-weight:700;">
+            ไพ่คำถาม: <u style="color:#fff">"${this.escapeHtml(card.title)}"</u>${doubleBanner}
           </div>
           ${clueBanner}
-          <div style="font-size:0.78rem; color:var(--text-muted); margin-top:2px;">
-            ยิ่งกดส่งเร็ว คะแนนยิ่งสูงตามเสี้ยววินาที • กดการ์ดสิทธิ์ <b>📜 โยน</b> ใต้ชื่อคุณได้ใน 4 วิแรก!
+          <div style="font-size:0.77rem; color:var(--text-muted); margin-top:2px;">
+            ยิ่งกดส่งเร็ว คะแนนยิ่งสูงตามเสี้ยววินาที • กดสิทธิ์ <b>📜 โยน</b> ใต้ชื่อคุณได้ใน 4 วิแรก!
           </div>
           <form onsubmit="event.preventDefault(); App.submitMyTurnAnswer();">
             <div class="answer-input-row">
               <input
                 id="turnAnswerInput"
-                class="section-number-input"
+                class="section-number-input my-turn-input-glow"
                 type="text"
                 autocomplete="off"
                 oninput="App.notifyMyTyping()"
-                placeholder="เช่น 59 หรือ 1(4)"
+                placeholder="พิมพ์เลขมาตราที่นี่!"
               />
               <button class="btn btn-gold" type="submit" style="padding:12px 22px; font-size:1.05rem;">
                 ส่งด่วน ↵
@@ -3273,10 +3346,13 @@ const App = {
       } else {
         box.innerHTML = `
           <div style="padding:12px;">
-            <div style="font-size:1.18rem; font-weight:700; color:var(--gold-300); margin-bottom:6px;">
-              ⏳ รอคำให้การจาก "${this.escapeHtml(turnPlayer.name)}"...${s.activeDoubleStakes ? " <span style='color:#fde047'>(⚡ เดิมพัน x2!)</span>" : ""}
+            <div class="other-turn-waiting-badge">
+              👀 ยังไม่ใช่ตาคุณ • รอเพื่อนตอบ
             </div>
-            <div style="color:var(--text-muted); font-size:0.9rem;">
+            <div style="font-size:1.18rem; font-weight:700; color:#cbd5e1; margin-bottom:6px;">
+              ⏳ ตอนนี้เป็นตาของ <span style="color:var(--gold-300)">"${this.escapeHtml(turnPlayer.name)}"</span>...${s.activeDoubleStakes ? " <span style='color:#fde047'>(⚡ เดิมพัน x2!)</span>" : ""}
+            </div>
+            <div style="color:var(--text-muted); font-size:0.88rem;">
               เตรียมนิ้วรอที่ปุ่ม <code>Spacebar</code>! ทันทีที่คำตอบโชว์ขึ้นมา คุณมีเวลา <b>5.0 วินาที</b> กดปุ่ม <b style="color:#fca5a5;">คัดค้าน!!</b>
             </div>
           </div>
@@ -3305,7 +3381,7 @@ const App = {
           คำให้การของ <b style="color:#fff">${this.escapeHtml(turnPlayer.name)}</b> (ส่งใน ${turnSec}s • ยังไม่เฉลย!):
         </div>
         <div class="testimony-display">
-          <span>🂡</span>
+          <span>🃏</span>
           <span class="testimony-number">${this.escapeHtml(formatUserTypedSection(s.submittedAnswer))}</span>
         </div>
 
@@ -3590,7 +3666,7 @@ const App = {
         (c) => `
       <div style="background:rgba(6,10,20,0.75); border:1px solid rgba(212,175,55,0.32); border-radius:11px; padding:11px 14px;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:4px;">
-          <span style="font-weight:700; font-size:0.98rem; color:#fff;">🂡 #${c.no} • <span style="color:var(--gold-300)">${this.escapeHtml(c.title)}</span></span>
+          <span style="font-weight:700; font-size:0.98rem; color:#fff;">🃏 #${c.no} • <span style="color:var(--gold-300)">${this.escapeHtml(c.title)}</span></span>
           <span style="background:rgba(212,175,55,0.18); border:1px solid var(--gold-400); color:var(--gold-300); padding:2px 10px; border-radius:99px; font-weight:700; font-size:0.82rem;">
             ${this.escapeHtml(c.displaySection)}
           </span>
